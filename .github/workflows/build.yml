@@ -21,7 +21,7 @@ jobs:
             ssid: "TP-Link_9FEF"
             password: "01585346"
             ap:
-              ssid: "JK-BMS-Setup"
+             ssid: "JK-BMS-Setup"
 
           captive_portal:
 
@@ -63,7 +63,7 @@ jobs:
                 name: "Delta Cell Voltage"
               power_tube_temperature:
                 name: "MOS Temperature"
-          EOF
+EOF
           esphome compile wemos.yaml
       - uses: actions/upload-artifact@v4
         with:
