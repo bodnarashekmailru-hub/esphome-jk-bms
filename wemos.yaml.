@@ -1,0 +1,53 @@
+
+esphome:
+  name: jk-bms-monitor
+
+esp8266:
+  board: d1_mini
+
+wifi:
+  ssid: "TP-Link_9FEF"
+  password: "01585346"
+  ap:
+    ssid: "JK-BMS-Setup"
+
+captive_portal:
+
+web_server:
+  port: 80
+
+logger:
+  baud_rate: 0
+
+uart:
+  id: uart_0
+  baud_rate: 115200
+  tx_pin: GPIO15
+  rx_pin: GPIO13
+
+external_components:
+  - source:
+      type: local
+      path: components
+
+jk_bms:
+  id: bms0
+  uart_id: uart_0
+
+sensor:
+  - platform: jk_bms
+    jk_bms_id: bms0
+    total_voltage:
+      name: "Загальна напруга"
+    current:
+      name: "Струм"
+    state_of_charge:
+      name: "Заряд (SOC)"
+    cell_voltage_min:
+      name: "Мін. комірка"
+    cell_voltage_max:
+      name: "Макс. комірка"
+    delta_cell_voltage:
+      name: "Розбіжність комірок"
+    power_tube_temperature:
+      name: "Температура MOS"
