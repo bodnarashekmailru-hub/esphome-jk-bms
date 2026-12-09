@@ -1,5 +1,5 @@
 name: Build Firmware
-on: [push,workflow_dispatch]
+on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -10,6 +10,60 @@ jobs:
           python-version: '3.11'
       - run: |
           pip install esphome
+          cat << 'EOF' > wemos.yaml
+          esphome:
+            name: jk-bms-monitor
+
+          esp8266:
+            board: d1_mini
+
+          wifi:
+            ssid: "TP-Link_9FEF"
+            password: "01585346"
+            ap:
+              ssid: "JK-BMS-Setup"
+
+          captive_portal:
+
+          web_server:
+            port: 80
+
+          logger:
+            baud_rate: 0
+
+          uart:
+            id: uart_0
+            baud_rate: 115200
+            tx_pin: GPIO15
+            rx_pin: GPIO13
+
+          external_components:
+            - source:
+                type: local
+                path: components
+
+          jk_bms:
+            id: bms0
+            uart_id: uart_0
+
+          sensor:
+            - platform: jk_bms
+              jk_bms_id: bms0
+              total_voltage:
+                name: "Total Voltage"
+              current:
+                name: "Current"
+              state_of_charge:
+                name: "State of Charge"
+              cell_voltage_min:
+                name: "Min Cell Voltage"
+              cell_voltage_max:
+                name: "Max Cell Voltage"
+              delta_cell_voltage:
+                name: "Delta Cell Voltage"
+              power_tube_temperature:
+                name: "MOS Temperature"
+          EOF
           esphome compile wemos.yaml
       - uses: actions/upload-artifact@v4
         with:
