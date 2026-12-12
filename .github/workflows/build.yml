@@ -63,9 +63,9 @@ jobs:
                 name: "Current"
               state_of_charge:
                 name: "State of Charge"
-              cell_voltage_min:
+              min_voltage_min:
                 name: "Min Cell Voltage"
-              cell_voltage_max:
+              min_voltage_max:
                 name: "Max Cell Voltage"
               delta_cell_voltage:
                 name: "Delta Cell Voltage"
