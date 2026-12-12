@@ -26,9 +26,9 @@ jobs:
           wifi:
             networks:
               - ssid: "Repeater-66E5D8"
-                password: "26552417mv"
+                password: "12345678"
               - ssid: "TP-Link_9FEF"
-                password: "01585346"
+                password: "12345678"
             ap:
               ssid: "JK-BMS-Setup"
 
