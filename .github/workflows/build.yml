@@ -26,9 +26,9 @@ jobs:
           wifi:
             networks:
               - ssid: "Repeater-66E5D8"
-                password: "12345678"
+                password: "26552417mv"
               - ssid: "TP-Link_9FEF"
-                password: "12345678"
+                password: "01585346"
             ap:
               ssid: "JK-BMS-Setup"
 
@@ -59,141 +59,141 @@ jobs:
               id: bms0
               protocol_version: jk02_32s
 
+          binary_sensor:
+            - platform: jk_bms_ble
+              jk_bms_ble_id: bms0
+              online_status:
+                name: "00. Звʼязок з BMS"
+              charging:
+                name: "Статус: Заряд активний"
+              discharging:
+                name: "Статус: Розряд активний"
+              balancing:
+                name: "Статус: Балансування активне"
+
           switch:
             - platform: jk_bms_ble
               jk_bms_ble_id: bms0
               charging:
-                name: "Charging Switch"
+                name: "Керування: Заряд"
               discharging:
-                name: "Discharging Switch"
+                name: "Керування: Розряд"
               balancer:
-                name: "Balancer Switch"
-
-          binary_sensor:
-            - platform: jk_bms_ble
-              jk_bms_ble_id: bms0
-              charging:
-                name: "Charging Active"
-              discharging:
-                name: "Discharging Active"
-              balancing:
-                name: "Balancing Active"
-              online_status:
-                name: "BMS Online"
+                name: "Керування: Балансир"
 
           sensor:
             - platform: jk_bms_ble
               jk_bms_ble_id: bms0
-              total_voltage:
-                name: "Total Voltage"
-              current:
-                name: "Current"
-              power:
-                name: "Power"
-              charging_power:
-                name: "Charging Power"
-              discharging_power:
-                name: "Discharging Power"
               state_of_charge:
-                name: "State of Charge"
+                name: "01. Заряд батареї"
+              total_voltage:
+                name: "02. Загальна напруга"
+              current:
+                name: "03. Струм"
+              power:
+                name: "04. Потужність"
               capacity_remaining:
-                name: "Remaining Capacity"
-              total_battery_capacity_setting:
-                name: "Total Capacity"
-              charging_cycles:
-                name: "Charging Cycles"
-              total_charging_cycle_capacity:
-                name: "Total Cycle Capacity"
-              min_cell_voltage:
-                name: "Min Cell Voltage"
-              max_cell_voltage:
-                name: "Max Cell Voltage"
-              min_voltage_cell:
-                name: "Min Voltage Cell Number"
-              max_voltage_cell:
-                name: "Max Voltage Cell Number"
+                name: "05. Залишок ємності"
               delta_cell_voltage:
-                name: "Delta Cell Voltage"
-              average_cell_voltage:
-                name: "Average Cell Voltage"
-              balancing_current:
-                name: "Balancing Current"
+                name: "06. Розбіжність комірок"
+              min_cell_voltage:
+                name: "07. Мін. напруга комірки"
+              max_cell_voltage:
+                name: "08. Макс. напруга комірки"
+              min_voltage_cell:
+                name: "09. Номер мін. комірки"
+              max_voltage_cell:
+                name: "10. Номер макс. комірки"
+              charging_power:
+                name: "11. Потужність заряду"
+              discharging_power:
+                name: "12. Потужність розряду"
               power_tube_temperature:
-                name: "MOS Temperature"
+                name: "13. Температура ключів (MOS)"
               temperature_sensor_1:
-                name: "Temperature 1"
+                name: "14. Температура датчик 1"
               temperature_sensor_2:
-                name: "Temperature 2"
+                name: "15. Температура датчик 2"
+              average_cell_voltage:
+                name: "16. Середня напруга комірки"
+              balancing_current:
+                name: "17. Струм балансування"
+              total_battery_capacity_setting:
+                name: "18. Загальна ємність"
+              charging_cycles:
+                name: "19. Цикли заряду"
+              total_charging_cycle_capacity:
+                name: "20. Пропущена ємність"
               cell_voltage_1:
-                name: "Cell 01 Voltage"
+                name: "Комірка 01 Напруга"
               cell_voltage_2:
-                name: "Cell 02 Voltage"
+                name: "Комірка 02 Напруга"
               cell_voltage_3:
-                name: "Cell 03 Voltage"
+                name: "Комірка 03 Напруга"
               cell_voltage_4:
-                name: "Cell 04 Voltage"
+                name: "Комірка 04 Напруга"
               cell_voltage_5:
-                name: "Cell 05 Voltage"
+                name: "Комірка 05 Напруга"
               cell_voltage_6:
-                name: "Cell 06 Voltage"
+                name: "Комірка 06 Напруга"
               cell_voltage_7:
-                name: "Cell 07 Voltage"
+                name: "Комірка 07 Напруга"
               cell_voltage_8:
-                name: "Cell 08 Voltage"
+                name: "Комірка 08 Напруга"
               cell_voltage_9:
-                name: "Cell 09 Voltage"
+                name: "Комірка 09 Напруга"
               cell_voltage_10:
-                name: "Cell 10 Voltage"
+                name: "Комірка 10 Напруга"
               cell_voltage_11:
-                name: "Cell 11 Voltage"
+                name: "Комірка 11 Напруга"
               cell_voltage_12:
-                name: "Cell 12 Voltage"
+                name: "Комірка 12 Напруга"
               cell_voltage_13:
-                name: "Cell 13 Voltage"
+                name: "Комірка 13 Напруга"
               cell_voltage_14:
-                name: "Cell 14 Voltage"
+                name: "Комірка 14 Напруга"
               cell_voltage_15:
-                name: "Cell 15 Voltage"
+                name: "Комірка 15 Напруга"
               cell_voltage_16:
-                name: "Cell 16 Voltage"
+                name: "Комірка 16 Напруга"
               cell_resistance_1:
-                name: "Cell 01 Resistance"
+                name: "Опір комірки 01"
               cell_resistance_2:
-                name: "Cell 02 Resistance"
+                name: "Опір комірки 02"
               cell_resistance_3:
-                name: "Cell 03 Resistance"
+                name: "Опір комірки 03"
               cell_resistance_4:
-                name: "Cell 04 Resistance"
+                name: "Опір комірки 04"
               cell_resistance_5:
-                name: "Cell 05 Resistance"
+                name: "Опір комірки 05"
               cell_resistance_6:
-                name: "Cell 06 Resistance"
+                name: "Опір комірки 06"
               cell_resistance_7:
-                name: "Cell 07 Resistance"
+                name: "Опір комірки 07"
               cell_resistance_8:
-                name: "Cell 08 Resistance"
+                name: "Опір комірки 08"
               cell_resistance_9:
-                name: "Cell 09 Resistance"
+                name: "Опір комірки 09"
               cell_resistance_10:
-                name: "Cell 10 Resistance"
+                name: "Опір комірки 10"
               cell_resistance_11:
-                name: "Cell 11 Resistance"
+                name: "Опір комірки 11"
               cell_resistance_12:
-                name: "Cell 12 Resistance"
+                name: "Опір комірки 12"
               cell_resistance_13:
-                name: "Cell 13 Resistance"
+                name: "Опір комірки 13"
               cell_resistance_14:
-                name: "Cell 14 Resistance"
+                name: "Опір комірки 14"
               cell_resistance_15:
-                name: "Cell 15 Resistance"
+                name: "Опір комірки 15"
               cell_resistance_16:
-                name: "Cell 16 Resistance"
+                name: "Опір комірки 16"
           """
-          open("wemos.yaml", "w").write(textwrap.dedent(cfg).strip())
+          open("wemos.yaml", "w", encoding="utf-8").write(textwrap.dedent(cfg).strip())
           '
       - name: Compile firmware
         run: esphome compile wemos.yaml
       - uses: actions/upload-artifact@v4
         with:
-          name: firmware-c3-full
+          name: firmware-c3-ua
           path: .esphome/build/jk-bms-monitor/.pioenvs/jk-bms-monitor/firmware.ota.bin
