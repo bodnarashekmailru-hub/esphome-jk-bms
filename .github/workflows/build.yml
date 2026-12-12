@@ -12,7 +12,9 @@ jobs:
         run: pip install esphome
       - name: Create config
         run: |
-          cat << 'EOF' > wemos.yaml
+          python3 -c '
+          import textwrap
+          cfg = """
           esphome:
             name: jk-bms-monitor
 
@@ -44,9 +46,13 @@ jobs:
                 type: local
                 path: components
 
+          jk_modbus:
+            id: modbus0
+            uart_id: uart_0
+
           jk_bms:
             id: bms0
-            uart_id: uart_0
+            jk_modbus_id: modbus0
 
           sensor:
             - platform: jk_bms
@@ -65,7 +71,9 @@ jobs:
                 name: "Delta Cell Voltage"
               power_tube_temperature:
                 name: "MOS Temperature"
-          EOF
+          """
+          open("wemos.yaml", "w").write(textwrap.dedent(cfg).strip())
+          '
       - name: Compile firmware
         run: esphome compile wemos.yaml
       - uses: actions/upload-artifact@v4
