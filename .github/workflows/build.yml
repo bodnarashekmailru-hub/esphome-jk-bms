@@ -24,8 +24,11 @@ jobs:
               type: esp-idf
 
           wifi:
-            ssid: "TP-Link_9FEF"
-            password: "12345678"
+            networks:
+              - ssid: "Repeater-66E5D8"
+                password: "26552417mv"
+              - ssid: "TP-Link_9FEF"
+                password: "01585346"
             ap:
               ssid: "JK-BMS-Setup"
 
@@ -33,6 +36,9 @@ jobs:
 
           web_server:
             port: 80
+
+          ota:
+            - platform: esphome
 
           logger:
             level: INFO
@@ -52,6 +58,29 @@ jobs:
             - ble_client_id: client0
               id: bms0
               protocol_version: jk02_32s
+
+          switch:
+            - platform: jk_bms_ble
+              jk_bms_ble_id: bms0
+              charging:
+                name: "Charging Switch"
+              discharging:
+                name: "Discharging Switch"
+              balancer:
+                name: "Balancer Switch"
+
+          binary_sensor:
+            - platform: jk_bms_ble
+              jk_bms_ble_id: bms0
+              charging:
+                name: "Charging Active"
+              discharging:
+                name: "Discharging Active"
+              balancing:
+                name: "Balancing Active"
+              online_status:
+                name: "BMS Online"
+
           sensor:
             - platform: jk_bms_ble
               jk_bms_ble_id: bms0
@@ -59,16 +88,106 @@ jobs:
                 name: "Total Voltage"
               current:
                 name: "Current"
+              power:
+                name: "Power"
+              charging_power:
+                name: "Charging Power"
+              discharging_power:
+                name: "Discharging Power"
               state_of_charge:
                 name: "State of Charge"
-              min_voltage_cell:
+              capacity_remaining:
+                name: "Remaining Capacity"
+              total_battery_capacity_setting:
+                name: "Total Capacity"
+              charging_cycles:
+                name: "Charging Cycles"
+              total_charging_cycle_capacity:
+                name: "Total Cycle Capacity"
+              min_cell_voltage:
                 name: "Min Cell Voltage"
-              max_voltage_cell:
+              max_cell_voltage:
                 name: "Max Cell Voltage"
+              min_voltage_cell:
+                name: "Min Voltage Cell Number"
+              max_voltage_cell:
+                name: "Max Voltage Cell Number"
               delta_cell_voltage:
                 name: "Delta Cell Voltage"
+              average_cell_voltage:
+                name: "Average Cell Voltage"
+              balancing_current:
+                name: "Balancing Current"
               power_tube_temperature:
                 name: "MOS Temperature"
+              temperature_sensor_1:
+                name: "Temperature 1"
+              temperature_sensor_2:
+                name: "Temperature 2"
+              cell_voltage_1:
+                name: "Cell 01 Voltage"
+              cell_voltage_2:
+                name: "Cell 02 Voltage"
+              cell_voltage_3:
+                name: "Cell 03 Voltage"
+              cell_voltage_4:
+                name: "Cell 04 Voltage"
+              cell_voltage_5:
+                name: "Cell 05 Voltage"
+              cell_voltage_6:
+                name: "Cell 06 Voltage"
+              cell_voltage_7:
+                name: "Cell 07 Voltage"
+              cell_voltage_8:
+                name: "Cell 08 Voltage"
+              cell_voltage_9:
+                name: "Cell 09 Voltage"
+              cell_voltage_10:
+                name: "Cell 10 Voltage"
+              cell_voltage_11:
+                name: "Cell 11 Voltage"
+              cell_voltage_12:
+                name: "Cell 12 Voltage"
+              cell_voltage_13:
+                name: "Cell 13 Voltage"
+              cell_voltage_14:
+                name: "Cell 14 Voltage"
+              cell_voltage_15:
+                name: "Cell 15 Voltage"
+              cell_voltage_16:
+                name: "Cell 16 Voltage"
+              cell_resistance_1:
+                name: "Cell 01 Resistance"
+              cell_resistance_2:
+                name: "Cell 02 Resistance"
+              cell_resistance_3:
+                name: "Cell 03 Resistance"
+              cell_resistance_4:
+                name: "Cell 04 Resistance"
+              cell_resistance_5:
+                name: "Cell 05 Resistance"
+              cell_resistance_6:
+                name: "Cell 06 Resistance"
+              cell_resistance_7:
+                name: "Cell 07 Resistance"
+              cell_resistance_8:
+                name: "Cell 08 Resistance"
+              cell_resistance_9:
+                name: "Cell 09 Resistance"
+              cell_resistance_10:
+                name: "Cell 10 Resistance"
+              cell_resistance_11:
+                name: "Cell 11 Resistance"
+              cell_resistance_12:
+                name: "Cell 12 Resistance"
+              cell_resistance_13:
+                name: "Cell 13 Resistance"
+              cell_resistance_14:
+                name: "Cell 14 Resistance"
+              cell_resistance_15:
+                name: "Cell 15 Resistance"
+              cell_resistance_16:
+                name: "Cell 16 Resistance"
           """
           open("wemos.yaml", "w").write(textwrap.dedent(cfg).strip())
           '
@@ -76,5 +195,5 @@ jobs:
         run: esphome compile wemos.yaml
       - uses: actions/upload-artifact@v4
         with:
-          name: firmware-c3
-          path: .esphome/build/jk-bms-monitor/.pioenvs/jk-bms-monitor/firmware.factory.bin
+          name: firmware-c3-full
+          path: .esphome/build/jk-bms-monitor/.pioenvs/jk-bms-monitor/firmware.ota.bin
