@@ -51,7 +51,7 @@ jobs:
           jk_bms_ble:
             - ble_client_id: client0
               id: bms0
-              protocol_version: JK02
+              protocol_version: jk02_32s
           sensor:
             - platform: jk_bms_ble
               jk_bms_ble_id: bms0
