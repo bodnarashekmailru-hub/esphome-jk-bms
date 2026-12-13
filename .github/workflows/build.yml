@@ -14,7 +14,7 @@ jobs:
         run: |
           python3 - <<- 'EOF'
           import textwrap
-          cfg = '''
+          cfg = r'''
           esphome:
             name: jk-bms-monitor
 
