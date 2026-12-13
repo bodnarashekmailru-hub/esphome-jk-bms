@@ -12,9 +12,9 @@ jobs:
         run: pip install esphome
       - name: Create config
         run: |
-          python3 - << 'EOF'
+          python3 - <<- 'EOF'
           import textwrap
-          cfg = """
+          cfg = '''
           esphome:
             name: jk-bms-monitor
 
@@ -58,12 +58,8 @@ jobs:
                             - switch.is_on: evse_auto_mode
                             - switch.is_on: evse_day_only_mode
                         then:
-                          - script.execute:
-                              id: send_evse_cmd
-                              cmd: "start\\n0\\n0\\n"
-                          - globals.set:
-                              id: evse_last_state
-                              value: "1"
+                          - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n"}
+                          - globals.set: {id: evse_last_state, value: "1"}
 
           esp32_ble_tracker:
 
@@ -95,7 +91,7 @@ jobs:
                 - lambda: |-
                     WiFiClient client;
                     if (client.connect("192.168.0.114", 80)) {
-                      String req = "GET /ws HTTP/1.1\\r\\nHost: 192.168.0.114\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nSec-WebSocket-Version: 13\\r\\n\\r\\n";
+                      String req = "GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
                       client.print(req);
                       delay(150);
                       while (client.available()) client.read();
@@ -114,17 +110,17 @@ jobs:
             - platform: template
               name: "Авто: Заряд 32 А (Вручну)"
               on_press:
-                - script.execute: {id: send_evse_cmd, cmd: "start\\n0\\n0\\n"}
+                - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n"}
                 - globals.set: {id: evse_last_state, value: "1"}
             - platform: template
               name: "Авто: Заряд 16 А (Вручну)"
               on_press:
-                - script.execute: {id: send_evse_cmd, cmd: "start\\n8\\n0\\n"}
+                - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n"}
                 - globals.set: {id: evse_last_state, value: "4"}
             - platform: template
               name: "Авто: Заряд 6 А (Вручну)"
               on_press:
-                - script.execute: {id: send_evse_cmd, cmd: "start\\n13\\n0\\n"}
+                - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n"}
                 - globals.set: {id: evse_last_state, value: "2"}
             - platform: template
               name: "Авто: Зупинити зарядку (Вручну)"
@@ -192,4 +188,6 @@ jobs:
                               - lambda: |-
                                   auto now = id(sntp_time).now();
                                   bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
-                                  return (!id(evse_day_only_mode).state || 
+                                  return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state < -5.0 && id(bms_soc).state >= 30.0 && id(evse_last_state) != 2;
+                          then:
+         
