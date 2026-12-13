@@ -95,24 +95,16 @@ jobs:
                 - lambda: |-
                     WiFiClient client;
                     if (client.connect("192.168.0.114", 80)) {
-                      String req = "GET /ws HTTP/1.1\\r\\n"
-                                   "Host: 192.168.0.114\\r\\n"
-                                   "Upgrade: websocket\\r\\n"
-                                   "Connection: Upgrade\\r\\n"
-                                   "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\n"
-                                   "Sec-WebSocket-Version: 13\\r\\n\\r\\n";
+                      String req = "GET /ws HTTP/1.1\\r\\nHost: 192.168.0.114\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\nSec-WebSocket-Version: 13\\r\\n\\r\\n";
                       client.print(req);
                       delay(150);
                       while (client.available()) client.read();
                       size_t len = cmd.length();
-                      uint8_t header[6];
-                      header[0] = 0x81;
-                      header[1] = 0x80 | (uint8_t)len;
-                      header[2] = 0x12; header[3] = 0x34; header[4] = 0x56; header[5] = 0x78;
+                      uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
                       client.write(header, 6);
                       for (size_t i = 0; i < len; i++) {
-                        uint8_t masked = cmd[i] ^ header[2 + (i % 4)];
-                        client.write(&masked, 1);
+                        uint8_t m = cmd[i] ^ header[2 + (i % 4)];
+                        client.write(&m, 1);
                       }
                       delay(100);
                       client.stop();
@@ -122,61 +114,38 @@ jobs:
             - platform: template
               name: "Авто: Заряд 32 А (Вручну)"
               on_press:
-                - script.execute:
-                    id: send_evse_cmd
-                    cmd: "start\\n0\\n0\\n"
-                - globals.set:
-                    id: evse_last_state
-                    value: "1"
+                - script.execute: {id: send_evse_cmd, cmd: "start\\n0\\n0\\n"}
+                - globals.set: {id: evse_last_state, value: "1"}
             - platform: template
               name: "Авто: Заряд 16 А (Вручну)"
               on_press:
-                - script.execute:
-                    id: send_evse_cmd
-                    cmd: "start\\n8\\n0\\n"
-                - globals.set:
-                    id: evse_last_state
-                    value: "4"
+                - script.execute: {id: send_evse_cmd, cmd: "start\\n8\\n0\\n"}
+                - globals.set: {id: evse_last_state, value: "4"}
             - platform: template
               name: "Авто: Заряд 6 А (Вручну)"
               on_press:
-                - script.execute:
-                    id: send_evse_cmd
-                    cmd: "start\\n13\\n0\\n"
-                - globals.set:
-                    id: evse_last_state
-                    value: "2"
+                - script.execute: {id: send_evse_cmd, cmd: "start\\n13\\n0\\n"}
+                - globals.set: {id: evse_last_state, value: "2"}
             - platform: template
               name: "Авто: Зупинити зарядку (Вручну)"
               on_press:
-                - script.execute:
-                    id: send_evse_cmd
-                    cmd: "stop"
-                - globals.set:
-                    id: evse_last_state
-                    value: "3"
+                - script.execute: {id: send_evse_cmd, cmd: "stop"}
+                - globals.set: {id: evse_last_state, value: "3"}
 
           binary_sensor:
             - platform: jk_bms_ble
               jk_bms_ble_id: bms0
-              online_status:
-                name: "00. Звʼязок з BMS"
-              charging:
-                name: "Статус: Заряд активний"
-              discharging:
-                name: "Статус: Розряд активний"
-              balancing:
-                name: "Статус: Балансування активне"
+              online_status: {name: "00. Звʼязок з BMS"}
+              charging: {name: "Статус: Заряд активний"}
+              discharging: {name: "Статус: Розряд активний"}
+              balancing: {name: "Статус: Балансування активне"}
 
           switch:
             - platform: jk_bms_ble
               jk_bms_ble_id: bms0
-              charging:
-                name: "Керування: Заряд BMS"
-              discharging:
-                name: "Керування: Розряд BMS"
-              balancer:
-                name: "Керування: Балансир"
+              charging: {name: "Керування: Заряд BMS"}
+              discharging: {name: "Керування: Розряд BMS"}
+              balancer: {name: "Керування: Балансир"}
             - platform: template
               name: "Авто: Увімкнути автоматику"
               id: evse_auto_mode
@@ -204,8 +173,23 @@ jobs:
                               - lambda: |-
                                   auto now = id(sntp_time).now();
                                   bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
-                                  bool allowed = !id(evse_day_only_mode).state || is_day;
-                                  return allowed && id(evse_last_state) != 3;
+                                  return (!id(evse_day_only_mode).state || is_day) && id(evse_last_state) != 3;
                           then:
-                            - script.execute:
-                                id: send_evse_cmd
+                            - script.execute: {id: send_evse_cmd, cmd: "stop"}
+                            - globals.set: {id: evse_last_state, value: "3"}
+              total_voltage: {name: "02. Загальна напруга"}
+              current:
+                name: "03. Струм"
+                id: bms_current
+                on_value_range:
+                  - below: -5.0
+                    then:
+                      - delay: 5s
+                      - if:
+                          condition:
+                            and:
+                              - switch.is_on: evse_auto_mode
+                              - lambda: |-
+                                  auto now = id(sntp_time).now();
+                                  bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
+                                  return (!id(evse_day_only_mode).state || is_day
