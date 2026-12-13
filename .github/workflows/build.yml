@@ -12,7 +12,7 @@ jobs:
         run: pip install esphome
       - name: Create config
         run: |
-          python3 -c '
+          python3 - << 'EOF'
           import textwrap
           cfg = """
           esphome:
@@ -135,7 +135,7 @@ jobs:
           binary_sensor:
             - platform: jk_bms_ble
               jk_bms_ble_id: bms0
-              online_status: {name: "00. Звʼязок з BMS"}
+              online_status: {name: "00. Зв'язок з BMS"}
               charging: {name: "Статус: Заряд активний"}
               discharging: {name: "Статус: Розряд активний"}
               balancing: {name: "Статус: Балансування активне"}
@@ -192,4 +192,4 @@ jobs:
                               - lambda: |-
                                   auto now = id(sntp_time).now();
                                   bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
-                                  return (!id(evse_day_only_mode).state || is_day
+                                  return (!id(evse_day_only_mode).state || 
