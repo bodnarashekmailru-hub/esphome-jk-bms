@@ -190,4 +190,37 @@ jobs:
                                   bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
                                   return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state < -5.0 && id(bms_soc).state >= 30.0 && id(evse_last_state) != 2;
                           then:
-         
+                            - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n"}
+                            - globals.set: {id: evse_last_state, value: "2"}
+                  - above: 2.0
+                    then:
+                      - delay: 10s
+                      - if:
+                          condition:
+                            and:
+                              - switch.is_on: evse_auto_mode
+                              - lambda: |-
+                                  auto now = id(sntp_time).now();
+                                  bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
+                                  return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state > 2.0 && id(bms_soc).state >= 35.0 && id(evse_last_state) != 1;
+                          then:
+                            - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n"}
+                            - globals.set: {id: evse_last_state, value: "1"}
+              power: {name: "04. Потужність"}
+              min_cell_voltage: {name: "05. Мін. напруга комірки"}
+              max_cell_voltage: {name: "06. Макс. напруга комірки"}
+              delta_cell_voltage: {name: "07. Різниця комірок"}
+              temperature_sensor_1: {name: "08. Температура 1"}
+              temperature_sensor_2: {name: "09. Температура 2"}
+              power_tube_temperature: {name: "10. Температура ключів"}
+          '''
+          with open("jk-bms.yaml", "w", encoding="utf-8") as f:
+              f.write(textwrap.dedent(cfg).lstrip())
+          EOF
+      - name: Compile firmware
+        run: esphome compile jk-bms.yaml
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-esp32c3
+          path: .esphome/build/jk-bms-monitor/.pioenvs/jk-bms-monitor/firmware*.bin
