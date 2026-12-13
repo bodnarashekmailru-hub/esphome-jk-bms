@@ -29,6 +29,8 @@ jobs:
 
           wifi:
             networks:
+              - ssid: "Repeater-66E5D8"
+                password: "26552417mv"
               - ssid: "TP-Link_9FEF"
                 password: "01585346"
             ap:
@@ -60,7 +62,7 @@ jobs:
                             - switch.is_on: evse_auto_mode
                             - switch.is_on: evse_day_only_mode
                         then:
-                          - script.execute: {id: send_evse_cmd, cmd: "site b8552\nstart\n0\n0\n", label: "32 А (Ніч)"}
+                          - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0", label: "32 А (Ніч)"}
                           - globals.set: {id: evse_last_state, value: "1"}
 
           esp32_ble_tracker:
@@ -103,24 +105,16 @@ jobs:
                     if (client.connect("192.168.0.114", 80)) {
                       String req = "GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
                       client.print(req);
-                      delay(200);
+                      delay(250);
                       while (client.available()) client.read();
-
-                      auto send_ws = [&](const std::string &msg) {
-                        size_t len = msg.length();
-                        uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
-                        client.write(header, 6);
-                        for (size_t i = 0; i < len; i++) {
-                          uint8_t m = msg[i] ^ header[2 + (i % 4)];
-                          client.write(&m, 1);
-                        }
-                      };
-
-                      send_ws("site b8552");
+                      size_t len = cmd.length();
+                      uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
+                      client.write(header, 6);
+                      for (size_t i = 0; i < len; i++) {
+                        uint8_t m = cmd[i] ^ header[2 + (i % 4)];
+                        client.write(&m, 1);
+                      }
                       delay(150);
-                      send_ws(cmd);
-                      delay(150);
-
                       client.stop();
                       id(evse_cmd_status).publish_state("ОК: " + label);
                     } else {
@@ -131,22 +125,22 @@ jobs:
             - platform: template
               name: "Авто: Заряд 32 А (Вручну)"
               on_press:
-                - script.execute: {id: send_evse_cmd, cmd: "site b8552\nstart\n0\n0\n", label: "32 А"}
+                - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0", label: "32 А"}
                 - globals.set: {id: evse_last_state, value: "1"}
             - platform: template
               name: "Авто: Заряд 16 А (Вручну)"
               on_press:
-                - script.execute: {id: send_evse_cmd, cmd: "site b8552\nstart\n8\n0\n", label: "16 А"}
+                - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0", label: "16 А"}
                 - globals.set: {id: evse_last_state, value: "4"}
             - platform: template
               name: "Авто: Заряд 6 А (Вручну)"
               on_press:
-                - script.execute: {id: send_evse_cmd, cmd: "site b8552\nstart\n13\n0\n", label: "6 А"}
+                - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0", label: "6 А"}
                 - globals.set: {id: evse_last_state, value: "2"}
             - platform: template
               name: "Авто: Зупинити зарядку (Вручну)"
               on_press:
-                - script.execute: {id: send_evse_cmd, cmd: "site b8552\nstop\n", label: "Стоп"}
+                - script.execute: {id: send_evse_cmd, cmd: "stop", label: "Стоп"}
                 - globals.set: {id: evse_last_state, value: "3"}
 
           binary_sensor:
@@ -192,7 +186,7 @@ jobs:
                                   bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
                                   return (!id(evse_day_only_mode).state || is_day) && id(evse_last_state) != 3;
                           then:
-                            - script.execute: {id: send_evse_cmd, cmd: "site b8552\nstop\n", label: "Стоп (<30%)"}
+                            - script.execute: {id: send_evse_cmd, cmd: "stop", label: "Стоп (<30%)"}
                             - globals.set: {id: evse_last_state, value: "3"}
               total_voltage: {name: "02. Загальна напруга"}
               current:
@@ -211,7 +205,7 @@ jobs:
                                   bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
                                   return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state < -5.0 && id(bms_soc).state >= 30.0 && id(evse_last_state) != 2;
                           then:
-                            - script.execute: {id: send_evse_cmd, cmd: "site b8552\nstart\n13\n0\n", label: "6 А (Авто)"}
+                            - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0", label: "6 А (Авто)"}
                             - globals.set: {id: evse_last_state, value: "2"}
                   - above: 2.0
                     then:
@@ -225,7 +219,7 @@ jobs:
                                   bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
                                   return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state > 2.0 && id(bms_soc).state >= 35.0 && id(evse_last_state) != 1;
                           then:
-                            - script.execute: {id: send_evse_cmd, cmd: "site b8552\nstart\n0\n0\n", label: "32 А (Авто)"}
+                            - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0", label: "32 А (Авто)"}
                             - globals.set: {id: evse_last_state, value: "1"}
               power: {name: "04. Потужність"}
               min_cell_voltage: {name: "05. Мін. напруга комірки"}
