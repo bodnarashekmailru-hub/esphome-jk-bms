@@ -17,6 +17,8 @@ jobs:
           cfg = r'''
           esphome:
             name: jk-bms-monitor
+            includes:
+              - <WiFi.h>
 
           esp32:
             board: esp32-c3-devkitm-1
