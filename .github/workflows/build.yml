@@ -18,7 +18,7 @@ jobs:
           esphome:
             name: jk-bms-monitor
             includes:
-              - <WiFi.h>
+              - <lwip/sockets.h>
 
           esp32:
             board: esp32-c3-devkitm-1
@@ -91,21 +91,28 @@ jobs:
                 cmd: std::string
               then:
                 - lambda: |-
-                    WiFiClient client;
-                    if (client.connect("192.168.0.114", 80)) {
-                      String req = "GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
-                      client.print(req);
-                      delay(150);
-                      while (client.available()) client.read();
-                      size_t len = cmd.length();
-                      uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
-                      client.write(header, 6);
-                      for (size_t i = 0; i < len; i++) {
-                        uint8_t m = cmd[i] ^ header[2 + (i % 4)];
-                        client.write(&m, 1);
+                    int sock = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+                    if (sock >= 0) {
+                      struct sockaddr_in dest_addr;
+                      dest_addr.sin_addr.s_addr = inet_addr("192.168.0.114");
+                      dest_addr.sin_family = AF_INET;
+                      dest_addr.sin_port = htons(80);
+                      if (connect(sock, (struct sockaddr *)&dest_addr, sizeof(dest_addr)) == 0) {
+                        const char *req = "GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+                        send(sock, req, strlen(req), 0);
+                        delay(150);
+                        char buf[256];
+                        recv(sock, buf, sizeof(buf), MSG_DONTWAIT);
+                        size_t len = cmd.length();
+                        uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
+                        send(sock, header, 6, 0);
+                        for (size_t i = 0; i < len; i++) {
+                          uint8_t m = cmd[i] ^ header[2 + (i % 4)];
+                          send(sock, &m, 1, 0);
+                        }
+                        delay(100);
                       }
-                      delay(100);
-                      client.stop();
+                      close(sock);
                     }
 
           button:
