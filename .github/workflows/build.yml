@@ -21,7 +21,7 @@ jobs:
           esp32:
             board: esp32-c3-devkitm-1
             framework:
-              type: esp-idf
+              type: arduino
 
           wifi:
             networks:
@@ -43,6 +43,28 @@ jobs:
           logger:
             level: INFO
 
+          time:
+            - platform: sntp
+              id: sntp_time
+              timezone: Europe/Kyiv
+              on_time:
+                - seconds: 0
+                  minutes: 0
+                  hours: 23
+                  then:
+                    - if:
+                        condition:
+                          and:
+                            - switch.is_on: evse_auto_mode
+                            - switch.is_on: evse_day_only_mode
+                        then:
+                          - script.execute:
+                              id: send_evse_cmd
+                              cmd: "start\\n0\\n0\\n"
+                          - globals.set:
+                              id: evse_last_state
+                              value: "1"
+
           esp32_ble_tracker:
 
           ble_client:
@@ -58,6 +80,81 @@ jobs:
             - ble_client_id: client0
               id: bms0
               protocol_version: jk02_32s
+
+          globals:
+            - id: evse_last_state
+              type: int
+              restore_value: no
+              initial_value: "0"
+
+          script:
+            - id: send_evse_cmd
+              parameters:
+                cmd: std::string
+              then:
+                - lambda: |-
+                    WiFiClient client;
+                    if (client.connect("192.168.0.114", 80)) {
+                      String req = "GET /ws HTTP/1.1\\r\\n"
+                                   "Host: 192.168.0.114\\r\\n"
+                                   "Upgrade: websocket\\r\\n"
+                                   "Connection: Upgrade\\r\\n"
+                                   "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\n"
+                                   "Sec-WebSocket-Version: 13\\r\\n\\r\\n";
+                      client.print(req);
+                      delay(150);
+                      while (client.available()) client.read();
+                      size_t len = cmd.length();
+                      uint8_t header[6];
+                      header[0] = 0x81;
+                      header[1] = 0x80 | (uint8_t)len;
+                      header[2] = 0x12; header[3] = 0x34; header[4] = 0x56; header[5] = 0x78;
+                      client.write(header, 6);
+                      for (size_t i = 0; i < len; i++) {
+                        uint8_t masked = cmd[i] ^ header[2 + (i % 4)];
+                        client.write(&masked, 1);
+                      }
+                      delay(100);
+                      client.stop();
+                    }
+
+          button:
+            - platform: template
+              name: "Авто: Заряд 32 А (Вручну)"
+              on_press:
+                - script.execute:
+                    id: send_evse_cmd
+                    cmd: "start\\n0\\n0\\n"
+                - globals.set:
+                    id: evse_last_state
+                    value: "1"
+            - platform: template
+              name: "Авто: Заряд 16 А (Вручну)"
+              on_press:
+                - script.execute:
+                    id: send_evse_cmd
+                    cmd: "start\\n8\\n0\\n"
+                - globals.set:
+                    id: evse_last_state
+                    value: "4"
+            - platform: template
+              name: "Авто: Заряд 6 А (Вручну)"
+              on_press:
+                - script.execute:
+                    id: send_evse_cmd
+                    cmd: "start\\n13\\n0\\n"
+                - globals.set:
+                    id: evse_last_state
+                    value: "2"
+            - platform: template
+              name: "Авто: Зупинити зарядку (Вручну)"
+              on_press:
+                - script.execute:
+                    id: send_evse_cmd
+                    cmd: "stop"
+                - globals.set:
+                    id: evse_last_state
+                    value: "3"
 
           binary_sensor:
             - platform: jk_bms_ble
@@ -75,125 +172,40 @@ jobs:
             - platform: jk_bms_ble
               jk_bms_ble_id: bms0
               charging:
-                name: "Керування: Заряд"
+                name: "Керування: Заряд BMS"
               discharging:
-                name: "Керування: Розряд"
+                name: "Керування: Розряд BMS"
               balancer:
                 name: "Керування: Балансир"
+            - platform: template
+              name: "Авто: Увімкнути автоматику"
+              id: evse_auto_mode
+              optimistic: true
+              restore_mode: RESTORE_DEFAULT_ON
+            - platform: template
+              name: "Авто: Тільки вдень (07:00-23:00)"
+              id: evse_day_only_mode
+              optimistic: true
+              restore_mode: RESTORE_DEFAULT_ON
 
           sensor:
             - platform: jk_bms_ble
               jk_bms_ble_id: bms0
               state_of_charge:
                 name: "01. Заряд батареї"
-              total_voltage:
-                name: "02. Загальна напруга"
-              current:
-                name: "03. Струм"
-              power:
-                name: "04. Потужність"
-              capacity_remaining:
-                name: "05. Залишок ємності"
-              delta_cell_voltage:
-                name: "06. Розбіжність комірок"
-              min_cell_voltage:
-                name: "07. Мін. напруга комірки"
-              max_cell_voltage:
-                name: "08. Макс. напруга комірки"
-              min_voltage_cell:
-                name: "09. Номер мін. комірки"
-              max_voltage_cell:
-                name: "10. Номер макс. комірки"
-              charging_power:
-                name: "11. Потужність заряду"
-              discharging_power:
-                name: "12. Потужність розряду"
-              power_tube_temperature:
-                name: "13. Температура ключів (MOS)"
-              temperature_sensor_1:
-                name: "14. Температура датчик 1"
-              temperature_sensor_2:
-                name: "15. Температура датчик 2"
-              average_cell_voltage:
-                name: "16. Середня напруга комірки"
-              balancing_current:
-                name: "17. Струм балансування"
-              total_battery_capacity_setting:
-                name: "18. Загальна ємність"
-              charging_cycles:
-                name: "19. Цикли заряду"
-              total_charging_cycle_capacity:
-                name: "20. Пропущена ємність"
-              cell_voltage_1:
-                name: "Комірка 01 Напруга"
-              cell_voltage_2:
-                name: "Комірка 02 Напруга"
-              cell_voltage_3:
-                name: "Комірка 03 Напруга"
-              cell_voltage_4:
-                name: "Комірка 04 Напруга"
-              cell_voltage_5:
-                name: "Комірка 05 Напруга"
-              cell_voltage_6:
-                name: "Комірка 06 Напруга"
-              cell_voltage_7:
-                name: "Комірка 07 Напруга"
-              cell_voltage_8:
-                name: "Комірка 08 Напруга"
-              cell_voltage_9:
-                name: "Комірка 09 Напруга"
-              cell_voltage_10:
-                name: "Комірка 10 Напруга"
-              cell_voltage_11:
-                name: "Комірка 11 Напруга"
-              cell_voltage_12:
-                name: "Комірка 12 Напруга"
-              cell_voltage_13:
-                name: "Комірка 13 Напруга"
-              cell_voltage_14:
-                name: "Комірка 14 Напруга"
-              cell_voltage_15:
-                name: "Комірка 15 Напруга"
-              cell_voltage_16:
-                name: "Комірка 16 Напруга"
-              cell_resistance_1:
-                name: "Опір комірки 01"
-              cell_resistance_2:
-                name: "Опір комірки 02"
-              cell_resistance_3:
-                name: "Опір комірки 03"
-              cell_resistance_4:
-                name: "Опір комірки 04"
-              cell_resistance_5:
-                name: "Опір комірки 05"
-              cell_resistance_6:
-                name: "Опір комірки 06"
-              cell_resistance_7:
-                name: "Опір комірки 07"
-              cell_resistance_8:
-                name: "Опір комірки 08"
-              cell_resistance_9:
-                name: "Опір комірки 09"
-              cell_resistance_10:
-                name: "Опір комірки 10"
-              cell_resistance_11:
-                name: "Опір комірки 11"
-              cell_resistance_12:
-                name: "Опір комірки 12"
-              cell_resistance_13:
-                name: "Опір комірки 13"
-              cell_resistance_14:
-                name: "Опір комірки 14"
-              cell_resistance_15:
-                name: "Опір комірки 15"
-              cell_resistance_16:
-                name: "Опір комірки 16"
-          """
-          open("wemos.yaml", "w", encoding="utf-8").write(textwrap.dedent(cfg).strip())
-          '
-      - name: Compile firmware
-        run: esphome compile wemos.yaml
-      - uses: actions/upload-artifact@v4
-        with:
-          name: firmware-c3-ua
-          path: .esphome/build/jk-bms-monitor/.pioenvs/jk-bms-monitor/firmware.ota.bin
+                id: bms_soc
+                on_value_range:
+                  - below: 30.0
+                    then:
+                      - if:
+                          condition:
+                            and:
+                              - switch.is_on: evse_auto_mode
+                              - lambda: |-
+                                  auto now = id(sntp_time).now();
+                                  bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
+                                  bool allowed = !id(evse_day_only_mode).state || is_day;
+                                  return allowed && id(evse_last_state) != 3;
+                          then:
+                            - script.execute:
+                                id: send_evse_cmd
