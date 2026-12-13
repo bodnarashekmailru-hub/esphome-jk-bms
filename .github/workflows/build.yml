@@ -29,8 +29,6 @@ jobs:
 
           wifi:
             networks:
-              - ssid: "Repeater-66E5D8"
-                password: "26552417mv"
               - ssid: "TP-Link_9FEF"
                 password: "01585346"
             ap:
@@ -103,7 +101,7 @@ jobs:
                     WiFiClient client;
                     client.setTimeout(2000);
                     if (client.connect("192.168.0.114", 80)) {
-                      String req = "GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+                      String req = "GET /ws/ HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
                       client.print(req);
                       delay(250);
                       while (client.available()) client.read();
