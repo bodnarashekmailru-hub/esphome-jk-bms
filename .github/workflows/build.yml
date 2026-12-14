@@ -12,9 +12,7 @@ jobs:
         run: pip install esphome
       - name: Create config
         run: |
-          python3 - <<- 'EOF'
-          import textwrap
-          cfg = r'''
+          cat << 'EOF' > jk-bms.yaml
           esphome:
             name: jk-bms-monitor
             libraries:
@@ -100,7 +98,6 @@ jobs:
               then:
                 - lambda: |-
                     bool sent = false;
-                    // 1. Спроба локального підключення (192.168.0.114)
                     WiFiClient client;
                     client.setTimeout(1500);
                     if (client.connect("192.168.0.114", 80)) {
@@ -133,7 +130,6 @@ jobs:
                       id(evse_cmd_status).publish_state("ОК (Локально): " + label);
                     }
 
-                    // 2. Резерв через хмару electros.org.ua
                     if (!sent) {
                       WiFiClientSecure sclient;
                       sclient.setInsecure();
@@ -253,3 +249,4 @@ jobs:
                                   auto now = id(sntp_time).now();
                                   bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
                                   return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state < -5.0 && id(bms_soc).state >= 30.0 && id(evse_last_state) != 2;
+                          then:
