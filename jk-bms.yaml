@@ -1,7 +1,7 @@
 esphome:
   name: jk-bms-monitor
   libraries: [WiFi]
-  includes: [<WiFi.h>, <WiFiClientSecure.h>]
+  includes: [<WiFi.h>]
 esp32:
   board: esp32-c3-devkitm-1
   framework: {type: arduino}
@@ -26,7 +26,7 @@ time:
               condition:
                 and: [switch.is_on: evse_auto_mode, switch.is_on: evse_day_only_mode]
               then:
-                - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0", label: "32 А (Ніч)"}
+                - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А (Ніч)"}
                 - globals.set: {id: evse_last_state, value: "1"}
 esp32_ble_tracker:
 ble_client:
@@ -44,56 +44,47 @@ script:
     parameters: {cmd: std::string, label: std::string}
     then:
       - lambda: |-
-          bool sent = false;
           WiFiClient client;
-          client.setTimeout(1500);
+          client.setTimeout(2000);
           if (client.connect("192.168.0.114", 80)) {
-            String req = "GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: example-protocol\r\nSec-WebSocket-Version: 13\r\n\r\n";
-            client.print(req); delay(250);
+            String req = "GET /ws/ HTTP/1.1\r\n"
+                         "Host: 192.168.0.114\r\n"
+                         "Upgrade: websocket\r\n"
+                         "Connection: Upgrade\r\n"
+                         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                         "Sec-WebSocket-Protocol: example-protocol\r\n"
+                         "Sec-WebSocket-Version: 13\r\n\r\n";
+            client.print(req);
+            delay(250);
             while (client.available()) client.read();
-            std::string full_cmd = cmd;
-            if (cmd.find("start") == 0 && full_cmd.back() != '\n') full_cmd += "\n";
-            size_t len = full_cmd.length();
+            size_t len = cmd.length();
             uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
             client.write(header, 6);
-            for (size_t i = 0; i < len; i++) { uint8_t m = full_cmd[i] ^ header[2 + (i % 4)]; client.write(&m, 1); }
-            delay(150); client.stop(); sent = true;
-            id(evse_cmd_status).publish_state("ОК (Локально): " + label);
-          }
-          if (!sent) {
-            WiFiClientSecure sclient;
-            sclient.setInsecure(); sclient.setTimeout(3000);
-            if (sclient.connect("electros.org.ua", 443)) {
-              String req = "GET /ws/ HTTP/1.1\r\nHost: electros.org.ua\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: example-protocol\r\nSec-WebSocket-Version: 13\r\n\r\n";
-              sclient.print(req); delay(350);
-              while (sclient.available()) sclient.read();
-              std::string full_cmd = "site b8552\n" + cmd;
-              if (cmd.find("start") == 0 && full_cmd.back() != '\n') full_cmd += "\n";
-              size_t len = full_cmd.length();
-              uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
-              sclient.write(header, 6);
-              for (size_t i = 0; i < len; i++) { uint8_t m = full_cmd[i] ^ header[2 + (i % 4)]; sclient.write(&m, 1); }
-              delay(200); sclient.stop();
-              id(evse_cmd_status).publish_state("ОК (Хмара): " + label);
-            } else {
-              id(evse_cmd_status).publish_state("Помилка: немає зв'язку");
+            for (size_t i = 0; i < len; i++) {
+              uint8_t m = cmd[i] ^ header[2 + (i % 4)];
+              client.write(&m, 1);
             }
+            delay(150);
+            client.stop();
+            id(evse_cmd_status).publish_state("ОК: " + label);
+          } else {
+            id(evse_cmd_status).publish_state("Помилка з'єднання з 192.168.0.114");
           }
 button:
   - platform: template
     name: "Авто: Заряд 32 А (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0", label: "32 А"}
+      - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А"}
       - globals.set: {id: evse_last_state, value: "1"}
   - platform: template
     name: "Авто: Заряд 16 А (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0", label: "16 А"}
+      - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А"}
       - globals.set: {id: evse_last_state, value: "4"}
   - platform: template
     name: "Авто: Заряд 6 А (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0", label: "6 А"}
+      - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А"}
       - globals.set: {id: evse_last_state, value: "2"}
   - platform: template
     name: "Авто: Зупинити зарядку (Вручну)"
@@ -152,7 +143,7 @@ sensor:
                         bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
                         return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state < -5.0 && id(bms_soc).state >= 30.0 && id(evse_last_state) != 2;
                 then:
-                  - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0", label: "6 А (Авто)"}
+                  - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А (Авто)"}
                   - globals.set: {id: evse_last_state, value: "2"}
         - above: 2.0
           then:
@@ -166,7 +157,7 @@ sensor:
                         bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
                         return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state > 2.0 && id(bms_soc).state >= 35.0 && id(evse_last_state) != 1;
                 then:
-                  - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0", label: "32 А (Авто)"}
+                  - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А (Авто)"}
                   - globals.set: {id: evse_last_state, value: "1"}
     power: {name: "04. Потужність"}
     min_cell_voltage: {name: "05. Мін. напруга комірки"}
