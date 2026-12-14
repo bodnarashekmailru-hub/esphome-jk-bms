@@ -1,19 +1,168 @@
-name: Build Firmware
-on: [push, workflow_dispatch]
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install ESPHome
-        run: pip install esphome
-      - name: Compile firmware
-        run: esphome compile jk-bms.yaml
-      - name: Upload firmware
-        uses: actions/upload-artifact@v4
-        with:
-          name: firmware-esp32c3
-          path: .esphome/build/jk-bms-monitor/.pioenvs/jk-bms-monitor/firmware*.bin
+esphome:
+  name: jk-bms-monitor
+  libraries: [WiFi]
+  includes: [<WiFi.h>]
+esp32:
+  board: esp32-c3-devkitm-1
+  framework: {type: arduino}
+wifi:
+  networks:
+    - {ssid: "TP-Link_9FEF", password: "01585346"}
+  ap: {ssid: "JK-BMS-Setup"}
+captive_portal:
+web_server: {port: 80}
+ota: [{platform: esphome}]
+logger: {level: INFO}
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Kyiv
+    on_time:
+      - seconds: 0
+        minutes: 0
+        hours: 23
+        then:
+          - if:
+              condition:
+                and: [switch.is_on: evse_auto_mode, switch.is_on: evse_day_only_mode]
+              then:
+                - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А (Ніч)"}
+                - globals.set: {id: evse_last_state, value: "1"}
+esp32_ble_tracker:
+ble_client:
+  - {mac_address: "A4:C1:38:12:49:A0", id: client0}
+external_components:
+  - source: {type: local, path: components}
+jk_bms_ble:
+  - {ble_client_id: client0, id: bms0, protocol_version: jk02_32s}
+globals:
+  - {id: evse_last_state, type: int, restore_value: no, initial_value: "0"}
+text_sensor:
+  - {platform: template, name: "Авто: Статус команди", id: evse_cmd_status, update_interval: never}
+script:
+  - id: send_evse_cmd
+    parameters: {cmd: std::string, label: std::string}
+    then:
+      - lambda: |-
+          WiFiClient client;
+          client.setTimeout(2000);
+          if (client.connect("192.168.0.114", 80)) {
+            String req = "GET /ws/ HTTP/1.1\r\n"
+                         "Host: 192.168.0.114\r\n"
+                         "Upgrade: websocket\r\n"
+                         "Connection: Upgrade\r\n"
+                         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                         "Sec-WebSocket-Protocol: example-protocol\r\n"
+                         "Sec-WebSocket-Version: 13\r\n\r\n";
+            client.print(req);
+            delay(250);
+            while (client.available()) client.read();
+            size_t len = cmd.length();
+            uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
+            client.write(header, 6);
+            for (size_t i = 0; i < len; i++) {
+              uint8_t m = cmd[i] ^ header[2 + (i % 4)];
+              client.write(&m, 1);
+            }
+            delay(150);
+            client.stop();
+            id(evse_cmd_status).publish_state("ОК: " + label);
+          } else {
+            id(evse_cmd_status).publish_state("Помилка з'єднання з 192.168.0.114");
+          }
+button:
+  - platform: template
+    name: "Авто: Заряд 32 А (Вручну)"
+    on_press:
+      - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А"}
+      - globals.set: {id: evse_last_state, value: "1"}
+  - platform: template
+    name: "Авто: Заряд 16 А (Вручну)"
+    on_press:
+      - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А"}
+      - globals.set: {id: evse_last_state, value: "4"}
+  - platform: template
+    name: "Авто: Заряд 6 А (Вручну)"
+    on_press:
+      - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А"}
+      - globals.set: {id: evse_last_state, value: "2"}
+  - platform: template
+    name: "Авто: Зупинити зарядку (Вручну)"
+    on_press:
+      - script.execute: {id: send_evse_cmd, cmd: "stop", label: "Стоп"}
+      - globals.set: {id: evse_last_state, value: "3"}
+binary_sensor:
+  - platform: jk_bms_ble
+    jk_bms_ble_id: bms0
+    online_status: {name: "00. Зв'язок з BMS"}
+    charging: {name: "Статус: Заряд активний"}
+    discharging: {name: "Статус: Розряд активний"}
+    balancing: {name: "Статус: Балансування активне"}
+switch:
+  - platform: jk_bms_ble
+    jk_bms_ble_id: bms0
+    charging: {name: "Керування: Заряд BMS"}
+    discharging: {name: "Керування: Розряд BMS"}
+    balancer: {name: "Керування: Балансир"}
+  - {platform: template, name: "Авто: Увімкнути автоматику", id: evse_auto_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
+  - {platform: template, name: "Авто: Тільки вдень (07:00-23:00)", id: evse_day_only_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
+sensor:
+  - platform: jk_bms_ble
+    jk_bms_ble_id: bms0
+    state_of_charge:
+      name: "01. Заряд батареї"
+      id: bms_soc
+      on_value_range:
+        - below: 30.0
+          then:
+            - if:
+                condition:
+                  and:
+                    - switch.is_on: evse_auto_mode
+                    - lambda: |-
+                        auto now = id(sntp_time).now();
+                        bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
+                        return (!id(evse_day_only_mode).state || is_day) && id(evse_last_state) != 3;
+                then:
+                  - script.execute: {id: send_evse_cmd, cmd: "stop", label: "Стоп (<30%)"}
+                  - globals.set: {id: evse_last_state, value: "3"}
+    total_voltage: {name: "02. Загальна напруга"}
+    current:
+      name: "03. Струм"
+      id: bms_current
+      on_value_range:
+        - below: -5.0
+          then:
+            - delay: 5s
+            - if:
+                condition:
+                  and:
+                    - switch.is_on: evse_auto_mode
+                    - lambda: |-
+                        auto now = id(sntp_time).now();
+                        bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
+                        return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state < -5.0 && id(bms_soc).state >= 30.0 && id(evse_last_state) != 2;
+                then:
+                  - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А (Авто)"}
+                  - globals.set: {id: evse_last_state, value: "2"}
+        - above: 2.0
+          then:
+            - delay: 10s
+            - if:
+                condition:
+                  and:
+                    - switch.is_on: evse_auto_mode
+                    - lambda: |-
+                        auto now = id(sntp_time).now();
+                        bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
+                        return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state > 2.0 && id(bms_soc).state >= 35.0 && id(evse_last_state) != 1;
+                then:
+                  - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А (Авто)"}
+                  - globals.set: {id: evse_last_state, value: "1"}
+    power: {name: "04. Потужність"}
+    min_cell_voltage: {name: "05. Мін. напруга комірки"}
+    max_cell_voltage: {name: "06. Макс. напруга комірки"}
+    delta_cell_voltage: {name: "07. Різниця комірок"}
+    temperature_sensor_1: {name: "08. Температура 1"}
+    temperature_sensor_2: {name: "09. Температура 2"}
+    power_tube_temperature: {name: "10. Температура ключів"}
