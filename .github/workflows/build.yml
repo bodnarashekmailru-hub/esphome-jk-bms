@@ -12,7 +12,7 @@ jobs:
         run: pip install esphome
       - name: Create config
         run: |
-          cat << 'EOF' > jk-bms.yaml
+          cat << 'EOF' > raw.yaml
           esphome:
             name: jk-bms-monitor
             libraries:
