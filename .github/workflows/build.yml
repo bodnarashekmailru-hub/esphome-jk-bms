@@ -1,7 +1,7 @@
 esphome:
   name: jk-bms-monitor
-  libraries: [WiFi, WiFiClientSecure]
-  includes: [<WiFi.h>, <WiFiClientSecure.h>]
+  libraries: [WiFi]
+  includes: [<WiFi.h>]
 
 esp32:
   board: esp32-c3-devkitm-1
@@ -33,13 +33,11 @@ jk_bms_ble:
   - {ble_client_id: client0, id: bms0, protocol_version: jk02_32s}
 
 globals:
-  # 0 = зупинено, 6..32 = поточний встановлений струм в Амперах
   - {id: current_evse_amps, type: int, restore_value: no, initial_value: "0"}
 
 text_sensor:
   - {platform: template, name: "Авто: Статус команди", id: evse_cmd_status, update_interval: never}
 
-# Інтерактивні налаштування у веб-інтерфейсі (зберігаються в пам'яті плати)
 number:
   - platform: template
     name: "Налаштування: Макс. струм авто (А)"
@@ -96,34 +94,40 @@ script:
     parameters: {cmd: std::string, label: std::string}
     then:
       - lambda: |-
-          WiFiClientSecure client;
-          client.setInsecure();
-          client.setTimeout(4000);
-          if (client.connect("electros.org.ua", 443)) {
+          WiFiClient client;
+          client.setTimeout(2500);
+          if (client.connect("192.168.0.114", 80)) {
             String req = "GET /ws/ HTTP/1.1\r\n"
-                         "Host: electros.org.ua\r\n"
+                         "Host: 192.168.0.114\r\n"
                          "Upgrade: websocket\r\n"
                          "Connection: Upgrade\r\n"
                          "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
                          "Sec-WebSocket-Protocol: example-protocol\r\n"
                          "Sec-WebSocket-Version: 13\r\n\r\n";
             client.print(req);
-            delay(350);
+            delay(250);
             while (client.available()) client.read();
 
-            std::string full_cmd = "site b0552\n" + cmd;
-            size_t len = full_cmd.length();
-            uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
-            client.write(header, 6);
-            for (size_t i = 0; i < len; i++) {
-              uint8_t m = full_cmd[i] ^ header[2 + (i % 4)];
-              client.write(&m, 1);
-            }
+            auto send_ws = [&](const std::string &msg) {
+              size_t len = msg.length();
+              uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
+              client.write(header, 6);
+              for (size_t i = 0; i < len; i++) {
+                uint8_t m = msg[i] ^ header[2 + (i % 4)];
+                client.write(&m, 1);
+              }
+            };
+
+            send_ws("site b8552");
+            delay(150);
+            while (client.available()) client.read();
+
+            send_ws(cmd);
             delay(200);
             client.stop();
             id(evse_cmd_status).publish_state("ОК: " + label);
           } else {
-            id(evse_cmd_status).publish_state("Помилка з'єднання з electros.org.ua");
+            id(evse_cmd_status).publish_state("Помилка з'єднання з 192.168.0.114");
           }
 
   - id: set_evse_amps
@@ -143,7 +147,6 @@ script:
             id(send_evse_cmd)->execute(c, to_string(amps) + " А (" + tag + ")");
           }
 
-# Головний цикл сонячного регулювання (перевірка кожні 15 секунд)
 interval:
   - interval: 15s
     then:
@@ -160,7 +163,6 @@ interval:
           int h_stop = (int)id(cfg_stop_hour).state;
           int cur_a = id(current_evse_amps);
 
-          // 1. Перевірка розкладу (якщо увімкнено режим "Тільки вдень")
           if (id(evse_day_only_mode).state) {
             auto now = id(sntp_time).now();
             if (now.is_valid()) {
@@ -174,22 +176,18 @@ interval:
             }
           }
 
-          // 2. Перевірка мінімального заряду батареї (наприклад, 80%)
           if (soc < min_soc) {
             if (cur_a != 0) id(set_evse_amps)->execute(0, "SOC < ліміту");
             return;
           }
 
-          // 3. Балансування за струмом батареї
           if (curr < dis_lim) {
-            // Батарея розряджається сильніше за ліміт -> знижуємо струм авто на 2 А або зупиняємо
             if (cur_a > 6) {
               id(set_evse_amps)->execute(cur_a - 2, "Зниження");
             } else if (cur_a == 6) {
               id(set_evse_amps)->execute(0, "Пауза (мало сонця)");
             }
           } else if (curr > 2.0 && soc >= (min_soc + 1.0)) {
-            // Є надлишок сонця (батарея заряджається > +2 А) -> підвищуємо струм авто
             if (cur_a == 0) {
               id(set_evse_amps)->execute(6, "Старт від сонця");
             } else if (cur_a < max_a) {
