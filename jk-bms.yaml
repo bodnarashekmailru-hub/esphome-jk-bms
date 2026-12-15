@@ -83,7 +83,7 @@ script:
             if (idx < 0) idx = 0;
             if (idx > 13) idx = 13;
             id(current_evse_amps) = amps;
-            std::string c = "start\n" + to_string(idx) + "\n0\n";
+            std::string c = "start\n" + to_string(idx) + "\n0";
             id(send_evse_cmd)->execute(c, to_string(amps) + " А (" + tag + ")");
           }
 interval:
