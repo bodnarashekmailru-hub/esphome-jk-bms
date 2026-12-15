@@ -26,8 +26,7 @@ time:
               condition:
                 and: [switch.is_on: evse_auto_mode, switch.is_on: evse_day_only_mode]
               then:
-                - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А (Ніч)"}
-                - globals.set: {id: evse_last_state, value: "1"}
+                - script.execute: {id: set_evse_amps, amps: 32, tag: "Нічний тариф"}
 esp32_ble_tracker:
 ble_client:
   - {mac_address: "A4:C1:38:12:49:A0", id: client0}
@@ -36,9 +35,16 @@ external_components:
 jk_bms_ble:
   - {ble_client_id: client0, id: bms0, protocol_version: jk02_32s}
 globals:
-  - {id: evse_last_state, type: int, restore_value: no, initial_value: "0"}
+  - {id: current_evse_amps, type: int, restore_value: no, initial_value: "0"}
 text_sensor:
   - {platform: template, name: "Авто: Статус команди", id: evse_cmd_status, update_interval: never}
+number:
+  - {platform: template, name: "Налаштування: Макс. струм авто (А)", id: cfg_max_amps, min_value: 6, max_value: 32, step: 2, initial_value: 32, optimistic: true, restore_value: true}
+  - {platform: template, name: "Налаштування: Ліміт розряду батареї (А)", id: cfg_discharge_limit, min_value: -40, max_value: 0, step: 1, initial_value: -5, optimistic: true, restore_value: true}
+  - {platform: template, name: "Налаштування: Поріг заряду для росту (А)", id: cfg_charge_limit, min_value: 1, max_value: 25, step: 1, initial_value: 2, optimistic: true, restore_value: true}
+  - {platform: template, name: "Налаштування: Мін. заряд батареї (%)", id: cfg_min_soc, min_value: 15, max_value: 95, step: 5, initial_value: 30, optimistic: true, restore_value: true}
+  - {platform: template, name: "Налаштування: Година старту (0-23)", id: cfg_start_hour, min_value: 0, max_value: 23, step: 1, initial_value: 7, optimistic: true, restore_value: true}
+  - {platform: template, name: "Налаштування: Година стопу (0-23)", id: cfg_stop_hour, min_value: 0, max_value: 23, step: 1, initial_value: 23, optimistic: true, restore_value: true}
 script:
   - id: send_evse_cmd
     parameters: {cmd: std::string, label: std::string}
@@ -47,13 +53,7 @@ script:
           WiFiClient client;
           client.setTimeout(2000);
           if (client.connect("192.168.0.114", 80)) {
-            String req = "GET /ws/ HTTP/1.1\r\n"
-                         "Host: 192.168.0.114\r\n"
-                         "Upgrade: websocket\r\n"
-                         "Connection: Upgrade\r\n"
-                         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
-                         "Sec-WebSocket-Protocol: example-protocol\r\n"
-                         "Sec-WebSocket-Version: 13\r\n\r\n";
+            String req = "GET /ws/ HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
             client.print(req);
             delay(250);
             while (client.available()) client.read();
@@ -70,27 +70,85 @@ script:
           } else {
             id(evse_cmd_status).publish_state("Помилка з'єднання з 192.168.0.114");
           }
+  - id: set_evse_amps
+    parameters: {amps: int, tag: std::string}
+    then:
+      - lambda: |-
+          if (amps < 6) {
+            id(current_evse_amps) = 0;
+            id(send_evse_cmd)->execute("stop", "Стоп (" + tag + ")");
+          } else {
+            if (amps > 32) amps = 32;
+            int idx = (32 - amps) / 2;
+            if (idx < 0) idx = 0;
+            if (idx > 13) idx = 13;
+            id(current_evse_amps) = amps;
+            std::string c = "start\n" + to_string(idx) + "\n0\n";
+            id(send_evse_cmd)->execute(c, to_string(amps) + " А (" + tag + ")");
+          }
+interval:
+  - interval: 15s
+    then:
+      - lambda: |-
+          if (!id(evse_auto_mode).state) return;
+          if (isnan(id(bms_soc).state) || isnan(id(bms_current).state)) return;
+          float soc = id(bms_soc).state;
+          float curr = id(bms_current).state;
+          int max_a = (int)id(cfg_max_amps).state;
+          float dis_lim = id(cfg_discharge_limit).state;
+          float chg_lim = id(cfg_charge_limit).state;
+          float min_soc = id(cfg_min_soc).state;
+          int h_start = (int)id(cfg_start_hour).state;
+          int h_stop = (int)id(cfg_stop_hour).state;
+          int cur_a = id(current_evse_amps);
+          if (id(evse_day_only_mode).state) {
+            auto now = id(sntp_time).now();
+            if (now.is_valid()) {
+              bool in_window = (h_start <= h_stop)
+                ? (now.hour >= h_start && now.hour < h_stop)
+                : (now.hour >= h_start || now.hour < h_stop);
+              if (!in_window) {
+                if (cur_a != 0) id(set_evse_amps)->execute(0, "Поза графіком");
+                return;
+              }
+            }
+          }
+          if (soc < min_soc) {
+            if (cur_a != 0) id(set_evse_amps)->execute(0, "SOC < ліміту");
+            return;
+          }
+          if (curr < dis_lim) {
+            if (cur_a > 6) {
+              id(set_evse_amps)->execute(cur_a - 2, "Зниження");
+            } else if (cur_a == 6) {
+              id(set_evse_amps)->execute(0, "Пауза (розряд)");
+            }
+          } else if (curr > chg_lim && soc >= (min_soc + 2.0)) {
+            if (cur_a == 0) {
+              id(set_evse_amps)->execute(6, "Старт 6 А");
+            } else if (cur_a < max_a) {
+              int next_a = cur_a + 2;
+              if (next_a > max_a) next_a = max_a;
+              id(set_evse_amps)->execute(next_a, "Підвищення");
+            }
+          }
 button:
   - platform: template
     name: "Авто: Заряд 32 А (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А"}
-      - globals.set: {id: evse_last_state, value: "1"}
+      - script.execute: {id: set_evse_amps, amps: 32, tag: "Вручну"}
   - platform: template
     name: "Авто: Заряд 16 А (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А"}
-      - globals.set: {id: evse_last_state, value: "4"}
+      - script.execute: {id: set_evse_amps, amps: 16, tag: "Вручну"}
   - platform: template
     name: "Авто: Заряд 6 А (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А"}
-      - globals.set: {id: evse_last_state, value: "2"}
+      - script.execute: {id: set_evse_amps, amps: 6, tag: "Вручну"}
   - platform: template
     name: "Авто: Зупинити зарядку (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "stop", label: "Стоп"}
-      - globals.set: {id: evse_last_state, value: "3"}
+      - script.execute: {id: set_evse_amps, amps: 0, tag: "Вручну"}
 binary_sensor:
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
@@ -105,60 +163,13 @@ switch:
     discharging: {name: "Керування: Розряд BMS"}
     balancer: {name: "Керування: Балансир"}
   - {platform: template, name: "Авто: Увімкнути автоматику", id: evse_auto_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
-  - {platform: template, name: "Авто: Тільки вдень (07:00-23:00)", id: evse_day_only_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
+  - {platform: template, name: "Авто: Тільки вдень (за графіком)", id: evse_day_only_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
 sensor:
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
-    state_of_charge:
-      name: "01. Заряд батареї"
-      id: bms_soc
-      on_value_range:
-        - below: 30.0
-          then:
-            - if:
-                condition:
-                  and:
-                    - switch.is_on: evse_auto_mode
-                    - lambda: |-
-                        auto now = id(sntp_time).now();
-                        bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
-                        return (!id(evse_day_only_mode).state || is_day) && id(evse_last_state) != 3;
-                then:
-                  - script.execute: {id: send_evse_cmd, cmd: "stop", label: "Стоп (<30%)"}
-                  - globals.set: {id: evse_last_state, value: "3"}
+    state_of_charge: {name: "01. Заряд батареї", id: bms_soc}
     total_voltage: {name: "02. Загальна напруга"}
-    current:
-      name: "03. Струм"
-      id: bms_current
-      on_value_range:
-        - below: -5.0
-          then:
-            - delay: 5s
-            - if:
-                condition:
-                  and:
-                    - switch.is_on: evse_auto_mode
-                    - lambda: |-
-                        auto now = id(sntp_time).now();
-                        bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
-                        return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state < -5.0 && id(bms_soc).state >= 30.0 && id(evse_last_state) != 2;
-                then:
-                  - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А (Авто)"}
-                  - globals.set: {id: evse_last_state, value: "2"}
-        - above: 2.0
-          then:
-            - delay: 10s
-            - if:
-                condition:
-                  and:
-                    - switch.is_on: evse_auto_mode
-                    - lambda: |-
-                        auto now = id(sntp_time).now();
-                        bool is_day = !now.is_valid() || (now.hour >= 7 && now.hour < 23);
-                        return (!id(evse_day_only_mode).state || is_day) && id(bms_current).state > 2.0 && id(bms_soc).state >= 35.0 && id(evse_last_state) != 1;
-                then:
-                  - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А (Авто)"}
-                  - globals.set: {id: evse_last_state, value: "1"}
+    current: {name: "03. Струм", id: bms_current}
     power: {name: "04. Потужність"}
     min_cell_voltage: {name: "05. Мін. напруга комірки"}
     max_cell_voltage: {name: "06. Макс. напруга комірки"}
