@@ -26,7 +26,7 @@ time:
               condition:
                 and: [switch.is_on: evse_auto_mode, switch.is_on: evse_day_only_mode]
               then:
-                - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0", label: "32 А (Ніч)"}
+                - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А (Ніч)"}
                 - globals.set: {id: current_evse_amps, value: "32"}
 esp32_ble_tracker:
 ble_client:
@@ -54,7 +54,7 @@ script:
           WiFiClient client;
           client.setTimeout(2000);
           if (client.connect("192.168.0.114", 80)) {
-            String req = "GET /ws/ HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            String req = "GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
             client.print(req);
             delay(250);
             while (client.available()) client.read();
@@ -118,7 +118,7 @@ interval:
               int idx = (32 - target_a) / 2;
               if (idx < 0) idx = 0; if (idx > 13) idx = 13;
               char buf[24];
-              snprintf(buf, sizeof(buf), "start\n%d\n0", idx);
+              snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx);
               char lbl[32];
               snprintf(lbl, sizeof(lbl), "%d А (%s)", target_a, tag.c_str());
               id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
@@ -128,17 +128,17 @@ button:
   - platform: template
     name: "Авто: Заряд 32 А (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0", label: "32 А"}
+      - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А"}
       - globals.set: {id: current_evse_amps, value: "32"}
   - platform: template
     name: "Авто: Заряд 16 А (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0", label: "16 А"}
+      - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А"}
       - globals.set: {id: current_evse_amps, value: "16"}
   - platform: template
     name: "Авто: Заряд 6 А (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0", label: "6 А"}
+      - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А"}
       - globals.set: {id: current_evse_amps, value: "6"}
   - platform: template
     name: "Авто: Зупинити зарядку (Вручну)"
