@@ -14,9 +14,7 @@ web_server: {port: 80}
 ota: [{platform: esphome}]
 logger: {level: INFO}
 time:
-  - platform: sntp
-    id: sntp_time
-    timezone: Europe/Kyiv
+  - {platform: sntp, id: sntp_time, timezone: Europe/Kyiv}
 esp32_ble_tracker:
 ble_client:
   - {mac_address: "A4:C1:38:12:49:A0", id: client0}
@@ -30,15 +28,15 @@ globals:
 text_sensor:
   - {platform: template, name: "1.01 Авто: Статус команди", id: evse_cmd_status, update_interval: never}
 number:
-  - {platform: template, name: "1.09 Налаштування: Макс. струм день (А)", id: cfg_max_amps, min_value: 6, max_value: 32, step: 2, initial_value: 32, optimistic: true, restore_value: true}
-  - {platform: template, name: "1.10 Налаштування: Ліміт розряду день (А)", id: cfg_discharge_limit, min_value: -40, max_value: 0, step: 1, initial_value: -5, optimistic: true, restore_value: true}
-  - {platform: template, name: "1.11 Налаштування: Поріг заряду для росту (А)", id: cfg_charge_limit, min_value: 1, max_value: 25, step: 1, initial_value: 2, optimistic: true, restore_value: true}
-  - {platform: template, name: "1.12 Налаштування: Мін. заряд АКБ день (%)", id: cfg_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 30, optimistic: true, restore_value: true}
-  - {platform: template, name: "1.13 Налаштування: Година початку дня (0-23)", id: cfg_start_hour, min_value: 0, max_value: 23, step: 1, initial_value: 7, optimistic: true, restore_value: true}
-  - {platform: template, name: "1.14 Налаштування: Година кінця дня (0-23)", id: cfg_stop_hour, min_value: 0, max_value: 23, step: 1, initial_value: 23, optimistic: true, restore_value: true}
-  - {platform: template, name: "1.15 Налаштування: Струм ніч мережа (А)", id: cfg_night_amps, min_value: 6, max_value: 32, step: 2, initial_value: 16, optimistic: true, restore_value: true}
-  - {platform: template, name: "1.16 Налаштування: Стоп ніч при розряді (А)", id: cfg_night_blackout_limit, min_value: -50, max_value: -5, step: 1, initial_value: -15, optimistic: true, restore_value: true}
-  - {platform: template, name: "1.17 Налаштування: Мін. напруга мережі (В)", id: cfg_min_grid_v, min_value: 170, max_value: 220, step: 1, initial_value: 195, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.09 Налашт: Макс. струм день (А)", id: cfg_max_amps, min_value: 6, max_value: 32, step: 2, initial_value: 32, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.10 Налашт: Ліміт розряду день (А)", id: cfg_discharge_limit, min_value: -40, max_value: 0, step: 1, initial_value: -5, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.11 Налашт: Поріг заряду для росту (А)", id: cfg_charge_limit, min_value: 1, max_value: 25, step: 1, initial_value: 2, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.12 Налашт: Мін. заряд АКБ день (%)", id: cfg_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 30, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.13 Налашт: Година старту дня (0-23)", id: cfg_start_hour, min_value: 0, max_value: 23, step: 1, initial_value: 7, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.14 Налашт: Година кінця дня (0-23)", id: cfg_stop_hour, min_value: 0, max_value: 23, step: 1, initial_value: 23, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.15 Налашт: Струм ніч мережа (А)", id: cfg_night_amps, min_value: 6, max_value: 32, step: 2, initial_value: 16, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.16 Налашт: Стоп ніч при розряді (А)", id: cfg_night_blackout_limit, min_value: -50, max_value: -5, step: 1, initial_value: -15, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.17 Налашт: Мін. напруга мережі (В)", id: cfg_min_grid_v, min_value: 170, max_value: 220, step: 1, initial_value: 195, optimistic: true, restore_value: true}
 script:
   - id: send_evse_cmd
     parameters: {cmd: std::string, label: std::string}
@@ -48,17 +46,13 @@ script:
           client.setTimeout(2000);
           if (client.connect("192.168.0.114", 80)) {
             String req = "GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
-            client.print(req);
-            delay(250);
+            client.print(req); delay(250);
             while (client.available()) client.read();
             if (!cmd.empty()) {
               size_t len = cmd.length();
               uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
               client.write(header, 6);
-              for (size_t i = 0; i < len; i++) {
-                uint8_t m = cmd[i] ^ header[2 + (i % 4)];
-                client.write(&m, 1);
-              }
+              for (size_t i = 0; i < len; i++) { uint8_t m = cmd[i] ^ header[2 + (i % 4)]; client.write(&m, 1); }
             }
             delay(250);
             std::string raw = "";
@@ -75,11 +69,8 @@ script:
                   float v = atof(cur_line.c_str());
                   if (v >= 100.0 && v <= 280.0) id(evse_grid_voltage).publish_state(v);
                 }
-                line_idx++;
-                cur_line = "";
-              } else {
-                cur_line += raw[i];
-              }
+                line_idx++; cur_line = "";
+              } else { cur_line += raw[i]; }
             }
             if (!label.empty()) id(evse_cmd_status).publish_state("ОК: " + label);
           } else {
@@ -90,121 +81,91 @@ script:
     then:
       - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "Фіксація 16 А"}
       - delay: 1s
-      - script.execute:
-          id: send_evse_cmd
-          cmd: "stop"
-          label: !lambda 'return "Стоп на 16 А (" + reason + ")";'
+      - script.execute: {id: send_evse_cmd, cmd: "stop", label: !lambda 'return "Стоп на 16 А (" + reason + ")";'}
       - globals.set: {id: current_evse_amps, value: "0"}
 interval:
   - interval: 3s
     then:
       - lambda: |-
           static int poll_div = 0;
-          poll_div++;
-          if (poll_div >= 2) {
-            poll_div = 0;
-            id(send_evse_cmd)->execute("", "");
-          }
-          if (!id(evse_auto_mode).state) return;
-          if (isnan(id(bms_soc).state) || isnan(id(bms_current).state)) return;
-
-          float soc = id(bms_soc).state;
-          float curr = id(bms_current).state;
-          float grid_v = id(evse_grid_voltage).state;
-          float min_v = id(cfg_min_grid_v).state;
-          int max_a = (int)id(cfg_max_amps).state;
-          float dis_lim = id(cfg_discharge_limit).state;
-          float chg_lim = id(cfg_charge_limit).state;
-          float min_soc = id(cfg_min_soc).state;
-          int h_start = (int)id(cfg_start_hour).state;
-          int h_stop = (int)id(cfg_stop_hour).state;
-          int night_a = (int)id(cfg_night_amps).state;
-          float night_lim = id(cfg_night_blackout_limit).state;
-          int cur_a = id(current_evse_amps);
-
+          if (++poll_div >= 2) { poll_div = 0; id(send_evse_cmd)->execute("", ""); }
+          if (!id(evse_auto_mode).state || isnan(id(bms_soc).state) || isnan(id(bms_current).state)) return;
+          float soc = id(bms_soc).state, curr = id(bms_current).state, grid_v = id(evse_grid_voltage).state;
+          float min_v = id(cfg_min_grid_v).state, dis_lim = id(cfg_discharge_limit).state, chg_lim = id(cfg_charge_limit).state;
+          float min_soc = id(cfg_min_soc).state, night_lim = id(cfg_night_blackout_limit).state;
+          int max_a = (int)id(cfg_max_amps).state, h_start = (int)id(cfg_start_hour).state, h_stop = (int)id(cfg_stop_hour).state;
+          int night_a = (int)id(cfg_night_amps).state, cur_a = id(current_evse_amps);
           auto now = id(sntp_time).now();
-          bool is_day = true;
-          if (now.is_valid()) {
-            is_day = (h_start <= h_stop) ? (now.hour >= h_start && now.hour < h_stop) : (now.hour >= h_start || now.hour < h_stop);
-          }
-
-          bool low_grid = (!isnan(grid_v) && grid_v > 100.0 && grid_v < min_v);
-          if (low_grid) {
+          bool is_day = !now.is_valid() || ((h_start <= h_stop) ? (now.hour >= h_start && now.hour < h_stop) : (now.hour >= h_start || now.hour < h_stop));
+          if (!isnan(grid_v) && grid_v > 100.0 && grid_v < min_v) {
             id(up_tick_counter) = 0;
             if (cur_a > 6) {
-              int next_a = cur_a - 2;
-              id(current_evse_amps) = next_a;
-              int idx = (32 - next_a) / 2;
-              if (idx < 0) idx = 0; if (idx > 13) idx = 13;
-              char buf[24]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx);
-              char lbl[40]; snprintf(lbl, sizeof(lbl), "%d А (Низька мережа %.0fВ)", next_a, grid_v);
+              int next_a = cur_a - 2; id(current_evse_amps) = next_a;
+              int idx = std::max(0, std::min(13, (32 - next_a) / 2));
+              char buf[24], lbl[40]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx); snprintf(lbl, sizeof(lbl), "%d А (Низька мережа %.0fВ)", next_a, grid_v);
               id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
-            } else if (cur_a == 6) {
-              id(stop_at_16a)->execute("Низька мережа");
-            }
+            } else if (cur_a == 6) { id(stop_at_16a)->execute("Низька мережа"); }
             return;
           }
-
-          bool grid_ok_to_rise = (isnan(grid_v) || grid_v >= (min_v + 5.0));
-
+          bool grid_ok = (isnan(grid_v) || grid_v >= (min_v + 5.0));
           if (!is_day) {
-            if (!id(evse_night_grid_mode).state) {
-              if (cur_a != 0) id(stop_at_16a)->execute("Кінець дня");
-              return;
-            }
-            if (curr < night_lim) {
-              id(up_tick_counter) = 0;
-              if (cur_a != 0) id(stop_at_16a)->execute("Блекаут вночі!");
-              return;
-            }
-            if (cur_a < night_a && curr >= -2.0 && grid_ok_to_rise) {
-              id(up_tick_counter) += 1;
-              if (id(up_tick_counter) >= 5) {
+            if (!id(evse_night_grid_mode).state) { if (cur_a != 0) id(stop_at_16a)->execute("Кінець дня"); return; }
+            if (curr < night_lim) { id(up_tick_counter) = 0; if (cur_a != 0) id(stop_at_16a)->execute("Блекаут вночі!"); return; }
+            if (cur_a < night_a && curr >= -2.0 && grid_ok) {
+              if (++id(up_tick_counter) >= 5) {
                 id(up_tick_counter) = 0;
-                int target_a = (cur_a == 0) ? 6 : ((cur_a + 2 > night_a) ? night_a : (cur_a + 2));
+                int target_a = (cur_a == 0) ? 6 : std::min(night_a, cur_a + 2);
                 id(current_evse_amps) = target_a;
-                int idx = (32 - target_a) / 2;
-                if (idx < 0) idx = 0; if (idx > 13) idx = 13;
-                char buf[24]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx);
-                char lbl[32]; snprintf(lbl, sizeof(lbl), "%d А (Ніч мережа)", target_a);
+                int idx = std::max(0, std::min(13, (32 - target_a) / 2));
+                char buf[24], lbl[32]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx); snprintf(lbl, sizeof(lbl), "%d А (Ніч мережа)", target_a);
                 id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
               }
-            } else {
-              id(up_tick_counter) = 0;
-            }
+            } else { id(up_tick_counter) = 0; }
             return;
           }
-
-          if (soc < min_soc) {
-            if (cur_a != 0) id(stop_at_16a)->execute("SOC < ліміту");
-            return;
-          }
+          if (soc < min_soc) { if (cur_a != 0) id(stop_at_16a)->execute("SOC < ліміту"); return; }
           if (curr < dis_lim) {
             id(up_tick_counter) = 0;
             int target_a = (cur_a > 6) ? (cur_a - 2) : 0;
             if (target_a != cur_a) {
-              if (target_a == 0) {
-                id(stop_at_16a)->execute("Пауза (розряд)");
-              } else {
+              if (target_a == 0) { id(stop_at_16a)->execute("Пауза (розряд)"); }
+              else {
                 id(current_evse_amps) = target_a;
-                int idx = (32 - target_a) / 2;
-                if (idx < 0) idx = 0; if (idx > 13) idx = 13;
-                char buf[24]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx);
-                char lbl[32]; snprintf(lbl, sizeof(lbl), "%d А (Швидке зниження)", target_a);
+                int idx = std::max(0, std::min(13, (32 - target_a) / 2));
+                char buf[24], lbl[32]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx); snprintf(lbl, sizeof(lbl), "%d А (Швидке зниження)", target_a);
                 id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
               }
             }
-          } else if (curr > chg_lim && soc >= (min_soc + 2.0) && grid_ok_to_rise) {
-            id(up_tick_counter) += 1;
-            if (id(up_tick_counter) >= 5) {
+          } else if (curr > chg_lim && soc >= (min_soc + 2.0) && grid_ok) {
+            if (++id(up_tick_counter) >= 5) {
               id(up_tick_counter) = 0;
-              int target_a = cur_a;
-              std::string tag = "";
-              if (cur_a == 0) { target_a = 6; tag = "Старт 6 А"; }
-              else if (cur_a < max_a) { target_a = (cur_a + 2 > max_a) ? max_a : (cur_a + 2); tag = "Підвищення"; }
+              int target_a = (cur_a == 0) ? 6 : std::min(max_a, cur_a + 2);
               if (target_a != cur_a) {
                 id(current_evse_amps) = target_a;
-                int idx = (32 - target_a) / 2;
-                if (idx < 0) idx = 0; if (idx > 13) idx = 13;
-                char buf[24]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx);
-                char lbl[32]; snprintf(lbl, sizeof(lbl), "%d А (%s)", target_a, tag.c_str());
+                int idx = std::max(0, std::min(13, (32 - target_a) / 2));
+                char buf[24], lbl[32]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx); snprintf(lbl, sizeof(lbl), "%d А (Підвищення)", target_a);
+                id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
+              }
+            }
+          } else { id(up_tick_counter) = 0; }
+button:
+  - platform: template
+    name: "1.05 Авто: Заряд 32 А (Вручну)"
+    on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А"}}, {globals.set: {id: current_evse_amps, value: "32"}}]
+  - platform: template
+    name: "1.06 Авто: Заряд 16 А (Вручну)"
+    on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А"}}, {globals.set: {id: current_evse_amps, value: "16"}}]
+  - platform: template
+    name: "1.07 Авто: Заряд 6 А (Вручну)"
+    on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А"}}, {globals.set: {id: current_evse_amps, value: "6"}}]
+  - platform: template
+    name: "1.08 Авто: Зупинити зарядку (Вручну)"
+    on_press: [{script.execute: {id: stop_at_16a, reason: "Вручну"}}]
+binary_sensor:
+  - platform: jk_bms_ble
+    jk_bms_ble_id: bms0
+    online_status: {name: "2.01 АКБ: Зв'язок з BMS"}
+    charging: {name: "2.12 АКБ: Заряд активний"}
+    discharging: {name: "2.13 АКБ: Розряд активний"}
+    balancing: {name: "2.14 АКБ: Балансування активне"}
+switch:
