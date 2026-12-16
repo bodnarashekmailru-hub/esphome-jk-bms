@@ -42,39 +42,26 @@ script:
     parameters: {cmd: std::string, label: std::string}
     then:
       - lambda: |-
-          WiFiClient client;
-          client.setTimeout(2000);
+          WiFiClient client; client.setTimeout(2000);
           if (client.connect("192.168.0.114", 80)) {
-            String req = "GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
-            client.print(req); delay(250);
-            while (client.available()) client.read();
+            client.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
+            delay(250); while (client.available()) client.read();
             if (!cmd.empty()) {
-              size_t len = cmd.length();
-              uint8_t header[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
-              client.write(header, 6);
-              for (size_t i = 0; i < len; i++) { uint8_t m = cmd[i] ^ header[2 + (i % 4)]; client.write(&m, 1); }
+              size_t len = cmd.length(); uint8_t h[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78}; client.write(h, 6);
+              for (size_t i = 0; i < len; i++) { uint8_t m = cmd[i] ^ h[2 + (i % 4)]; client.write(&m, 1); }
             }
-            delay(250);
-            std::string raw = "";
-            while (client.available()) {
-              char c = (char)client.read();
-              if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c;
-            }
+            delay(250); std::string raw = "";
+            while (client.available()) { char c = (char)client.read(); if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c; }
             client.stop();
-            int line_idx = 0; std::string cur_line = "";
-            for (size_t i = 0; i < raw.length(); i++) {
-              if (raw[i] == '\n') {
-                if (line_idx == 10 && !cur_line.empty()) {
-                  float v = atof(cur_line.c_str());
-                  if (v >= 100.0 && v <= 280.0) id(evse_grid_voltage).publish_state(v);
-                }
-                line_idx++; cur_line = "";
-              } else { cur_line += raw[i]; }
+            int line = 0; std::string cur = "";
+            for (char c : raw) {
+              if (c == '\n') {
+                if (line == 10 && !cur.empty()) { float v = atof(cur.c_str()); if (v >= 100 && v <= 280) id(evse_grid_voltage).publish_state(v); }
+                line++; cur = "";
+              } else cur += c;
             }
             if (!label.empty()) id(evse_cmd_status).publish_state("ОК: " + label);
-          } else {
-            if (!label.empty()) id(evse_cmd_status).publish_state("Помилка з'єднання з 192.168.0.114");
-          }
+          } else if (!label.empty()) id(evse_cmd_status).publish_state("Помилка зв'язку з 192.168.0.114");
   - id: stop_at_16a
     parameters: {reason: std::string}
     then:
@@ -86,67 +73,45 @@ interval:
   - interval: 3s
     then:
       - lambda: |-
-          static int poll_div = 0;
-          if (++poll_div >= 2) { poll_div = 0; id(send_evse_cmd)->execute("", ""); }
+          static int poll = 0;
+          if (++poll >= 2) { poll = 0; id(send_evse_cmd)->execute("", ""); }
           if (!id(evse_auto_mode).state || isnan(id(bms_soc).state) || isnan(id(bms_current).state)) return;
-          float soc = id(bms_soc).state, curr = id(bms_current).state, grid_v = id(evse_grid_voltage).state;
-          float min_v = id(cfg_min_grid_v).state, dis_lim = id(cfg_discharge_limit).state, chg_lim = id(cfg_charge_limit).state;
-          float min_soc = id(cfg_min_soc).state, night_lim = id(cfg_night_blackout_limit).state;
-          int max_a = (int)id(cfg_max_amps).state, h_start = (int)id(cfg_start_hour).state, h_stop = (int)id(cfg_stop_hour).state;
-          int night_a = (int)id(cfg_night_amps).state, cur_a = id(current_evse_amps);
+          float soc = id(bms_soc).state, curr = id(bms_current).state, gv = id(evse_grid_voltage).state;
+          float min_v = id(cfg_min_grid_v).state, dis_l = id(cfg_discharge_limit).state, chg_l = id(cfg_charge_limit).state;
+          float min_s = id(cfg_min_soc).state, n_lim = id(cfg_night_blackout_limit).state;
+          int max_a = id(cfg_max_amps).state, h1 = id(cfg_start_hour).state, h2 = id(cfg_stop_hour).state;
+          int n_a = id(cfg_night_amps).state, cur_a = id(current_evse_amps);
           auto now = id(sntp_time).now();
-          bool is_day = !now.is_valid() || ((h_start <= h_stop) ? (now.hour >= h_start && now.hour < h_stop) : (now.hour >= h_start || now.hour < h_stop));
-          if (!isnan(grid_v) && grid_v > 100.0 && grid_v < min_v) {
+          bool day = !now.is_valid() || ((h1 <= h2) ? (now.hour >= h1 && now.hour < h2) : (now.hour >= h1 || now.hour < h2));
+          auto send_a = [&](int a, const char* tag) {
+            id(current_evse_amps) = a; int idx = std::max(0, std::min(13, (32 - a) / 2));
+            char b[24], l[40]; snprintf(b, sizeof(b), "start\n%d\n0\n", idx); snprintf(l, sizeof(l), "%d А (%s)", a, tag);
+            id(send_evse_cmd)->execute(std::string(b), std::string(l));
+          };
+          if (!isnan(gv) && gv > 100 && gv < min_v) {
             id(up_tick_counter) = 0;
-            if (cur_a > 6) {
-              int next_a = cur_a - 2; id(current_evse_amps) = next_a;
-              int idx = std::max(0, std::min(13, (32 - next_a) / 2));
-              char buf[24], lbl[40]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx); snprintf(lbl, sizeof(lbl), "%d А (Низька мережа %.0fВ)", next_a, grid_v);
-              id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
-            } else if (cur_a == 6) { id(stop_at_16a)->execute("Низька мережа"); }
+            if (cur_a > 6) send_a(cur_a - 2, "Низька мережа"); else if (cur_a == 6) id(stop_at_16a)->execute("Низька мережа");
             return;
           }
-          bool grid_ok = (isnan(grid_v) || grid_v >= (min_v + 5.0));
-          if (!is_day) {
-            if (!id(evse_night_grid_mode).state) { if (cur_a != 0) id(stop_at_16a)->execute("Кінець дня"); return; }
-            if (curr < night_lim) { id(up_tick_counter) = 0; if (cur_a != 0) id(stop_at_16a)->execute("Блекаут вночі!"); return; }
-            if (cur_a < night_a && curr >= -2.0 && grid_ok) {
-              if (++id(up_tick_counter) >= 5) {
-                id(up_tick_counter) = 0;
-                int target_a = (cur_a == 0) ? 6 : std::min(night_a, cur_a + 2);
-                id(current_evse_amps) = target_a;
-                int idx = std::max(0, std::min(13, (32 - target_a) / 2));
-                char buf[24], lbl[32]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx); snprintf(lbl, sizeof(lbl), "%d А (Ніч мережа)", target_a);
-                id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
-              }
-            } else { id(up_tick_counter) = 0; }
+          bool v_ok = isnan(gv) || gv >= (min_v + 5);
+          if (!day) {
+            if (!id(evse_night_grid_mode).state) { if (cur_a) id(stop_at_16a)->execute("Кінець дня"); return; }
+            if (curr < n_lim) { id(up_tick_counter) = 0; if (cur_a) id(stop_at_16a)->execute("Блекаут вночі"); return; }
+            if (cur_a < n_a && curr >= -2.0 && v_ok) {
+              if (++id(up_tick_counter) >= 5) { id(up_tick_counter) = 0; send_a(cur_a == 0 ? 6 : std::min(n_a, cur_a + 2), "Ніч мережа"); }
+            } else id(up_tick_counter) = 0;
             return;
           }
-          if (soc < min_soc) { if (cur_a != 0) id(stop_at_16a)->execute("SOC < ліміту"); return; }
-          if (curr < dis_lim) {
+          if (soc < min_s) { if (cur_a) id(stop_at_16a)->execute("SOC < ліміту"); return; }
+          if (curr < dis_l) {
             id(up_tick_counter) = 0;
-            int target_a = (cur_a > 6) ? (cur_a - 2) : 0;
-            if (target_a != cur_a) {
-              if (target_a == 0) { id(stop_at_16a)->execute("Пауза (розряд)"); }
-              else {
-                id(current_evse_amps) = target_a;
-                int idx = std::max(0, std::min(13, (32 - target_a) / 2));
-                char buf[24], lbl[32]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx); snprintf(lbl, sizeof(lbl), "%d А (Швидке зниження)", target_a);
-                id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
-              }
-            }
-          } else if (curr > chg_lim && soc >= (min_soc + 2.0) && grid_ok) {
+            if (cur_a > 6) send_a(cur_a - 2, "Швидке зниження"); else if (cur_a == 6) id(stop_at_16a)->execute("Пауза розряд");
+          } else if (curr > chg_l && soc >= (min_s + 2) && v_ok) {
             if (++id(up_tick_counter) >= 5) {
-              id(up_tick_counter) = 0;
-              int target_a = (cur_a == 0) ? 6 : std::min(max_a, cur_a + 2);
-              if (target_a != cur_a) {
-                id(current_evse_amps) = target_a;
-                int idx = std::max(0, std::min(13, (32 - target_a) / 2));
-                char buf[24], lbl[32]; snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx); snprintf(lbl, sizeof(lbl), "%d А (Підвищення)", target_a);
-                id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
-              }
+              id(up_tick_counter) = 0; int nxt = cur_a == 0 ? 6 : std::min(max_a, cur_a + 2);
+              if (nxt != cur_a) send_a(nxt, cur_a == 0 ? "Старт 6 А" : "Підвищення");
             }
-          } else { id(up_tick_counter) = 0; }
+          } else id(up_tick_counter) = 0;
 button:
   - {platform: template, name: "1.05 Авто: Заряд 32 А (Вручну)", on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А"}}, {globals.set: {id: current_evse_amps, value: "32"}}]}
   - {platform: template, name: "1.06 Авто: Заряд 16 А (Вручну)", on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А"}}, {globals.set: {id: current_evse_amps, value: "16"}}]}
@@ -155,3 +120,9 @@ button:
 binary_sensor:
   - {platform: jk_bms_ble, jk_bms_ble_id: bms0, online_status: {name: "2.01 АКБ: Зв'язок з BMS"}, charging: {name: "2.12 АКБ: Заряд активний"}, discharging: {name: "2.13 АКБ: Розряд активний"}, balancing: {name: "2.14 АКБ: Балансування активне"}}
 switch:
+  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, charging: {name: "2.15 АКБ: Керування заряд BMS"}, discharging: {name: "2.16 АКБ: Керування розряд BMS"}, balancer: {name: "2.17 АКБ: Керування балансир"}}
+  - {platform: template, name: "1.03 Авто: Увімкнути автоматику", id: evse_auto_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
+  - {platform: template, name: "1.04 Авто: Нічний заряд від мережі", id: evse_night_grid_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_OFF}
+sensor:
+  - {platform: template, name: "1.02 Авто: Напруга мережі", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0}
+  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "2.02 АКБ: Заряд батареї", id: bms_soc}, total_voltage: {name: "2.03 АКБ: Загальна напруга"}, current: {name: "2.04 АКБ: Струм", id: bms_current}, power: {name: "2.05 АКБ: Потужність"}, min_cell_voltage: {name: "2.06 АКБ: Мін. напруга комірки"}, max_cell_voltage: {name: "2.07 АКБ: Макс. напруга комірки"}, delta_cell_voltage: {name: "2.08 АКБ: Різниця комірок"}, temperature_sensor_1: {name: "2.09 АКБ: Температура 1"}, temperature_sensor_2: {name: "2.10 АКБ: Температура 2"}, power_tube_temperature: {name: "2.11 АКБ: Температура ключів"}}
