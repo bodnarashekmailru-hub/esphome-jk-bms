@@ -61,8 +61,7 @@ script:
               if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c;
             }
             client.stop();
-            int line_idx = 0;
-            std::string cur_line = "";
+            int line_idx = 0; std::string cur_line = "";
             for (size_t i = 0; i < raw.length(); i++) {
               if (raw[i] == '\n') {
                 if (line_idx == 10 && !cur_line.empty()) {
@@ -149,23 +148,10 @@ interval:
             }
           } else { id(up_tick_counter) = 0; }
 button:
-  - platform: template
-    name: "1.05 Авто: Заряд 32 А (Вручну)"
-    on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А"}}, {globals.set: {id: current_evse_amps, value: "32"}}]
-  - platform: template
-    name: "1.06 Авто: Заряд 16 А (Вручну)"
-    on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А"}}, {globals.set: {id: current_evse_amps, value: "16"}}]
-  - platform: template
-    name: "1.07 Авто: Заряд 6 А (Вручну)"
-    on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А"}}, {globals.set: {id: current_evse_amps, value: "6"}}]
-  - platform: template
-    name: "1.08 Авто: Зупинити зарядку (Вручну)"
-    on_press: [{script.execute: {id: stop_at_16a, reason: "Вручну"}}]
+  - {platform: template, name: "1.05 Авто: Заряд 32 А (Вручну)", on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А"}}, {globals.set: {id: current_evse_amps, value: "32"}}]}
+  - {platform: template, name: "1.06 Авто: Заряд 16 А (Вручну)", on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А"}}, {globals.set: {id: current_evse_amps, value: "16"}}]}
+  - {platform: template, name: "1.07 Авто: Заряд 6 А (Вручну)", on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А"}}, {globals.set: {id: current_evse_amps, value: "6"}}]}
+  - {platform: template, name: "1.08 Авто: Зупинити зарядку (Вручну)", on_press: [{script.execute: {id: stop_at_16a, reason: "Вручну"}}]}
 binary_sensor:
-  - platform: jk_bms_ble
-    jk_bms_ble_id: bms0
-    online_status: {name: "2.01 АКБ: Зв'язок з BMS"}
-    charging: {name: "2.12 АКБ: Заряд активний"}
-    discharging: {name: "2.13 АКБ: Розряд активний"}
-    balancing: {name: "2.14 АКБ: Балансування активне"}
+  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, online_status: {name: "2.01 АКБ: Зв'язок з BMS"}, charging: {name: "2.12 АКБ: Заряд активний"}, discharging: {name: "2.13 АКБ: Розряд активний"}, balancing: {name: "2.14 АКБ: Балансування активне"}}
 switch:
