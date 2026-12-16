@@ -26,8 +26,8 @@ time:
               condition:
                 and: [switch.is_on: evse_auto_mode, switch.is_on: evse_day_only_mode]
               then:
-                - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А (Ніч)"}
-                - globals.set: {id: current_evse_amps, value: "32"}
+                - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А (Ніч)"}
+                - globals.set: {id: current_evse_amps, value: "16"}
 esp32_ble_tracker:
 ble_client:
   - {mac_address: "A4:C1:38:12:49:A0", id: client0}
@@ -37,6 +37,7 @@ jk_bms_ble:
   - {ble_client_id: client0, id: bms0, protocol_version: jk02_32s}
 globals:
   - {id: current_evse_amps, type: int, restore_value: no, initial_value: "0"}
+  - {id: up_tick_counter, type: int, restore_value: no, initial_value: "0"}
 text_sensor:
   - {platform: template, name: "Авто: Статус команди", id: evse_cmd_status, update_interval: never}
 number:
@@ -71,8 +72,18 @@ script:
           } else {
             id(evse_cmd_status).publish_state("Помилка з'єднання з 192.168.0.114");
           }
+  - id: stop_at_16a
+    parameters: {reason: std::string}
+    then:
+      - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "Фіксація 16 А"}
+      - delay: 1s
+      - script.execute:
+          id: send_evse_cmd
+          cmd: "stop"
+          label: !lambda 'return "Стоп на 16 А (" + reason + ")";'
+      - globals.set: {id: current_evse_amps, value: "0"}
 interval:
-  - interval: 15s
+  - interval: 3s
     then:
       - lambda: |-
           if (!id(evse_auto_mode).state) return;
@@ -86,43 +97,59 @@ interval:
           int h_start = (int)id(cfg_start_hour).state;
           int h_stop = (int)id(cfg_stop_hour).state;
           int cur_a = id(current_evse_amps);
-          int target_a = cur_a;
-          std::string tag = "";
 
           if (id(evse_day_only_mode).state) {
             auto now = id(sntp_time).now();
             if (now.is_valid()) {
               bool in_window = (h_start <= h_stop) ? (now.hour >= h_start && now.hour < h_stop) : (now.hour >= h_start || now.hour < h_stop);
               if (!in_window) {
-                if (cur_a != 0) { id(current_evse_amps) = 0; id(send_evse_cmd)->execute("stop", "Стоп (Поза графіком)"); }
+                if (cur_a != 0) id(stop_at_16a)->execute("Поза графіком");
                 return;
               }
             }
           }
           if (soc < min_soc) {
-            if (cur_a != 0) { id(current_evse_amps) = 0; id(send_evse_cmd)->execute("stop", "Стоп (SOC < ліміту)"); }
+            if (cur_a != 0) id(stop_at_16a)->execute("SOC < ліміту");
             return;
           }
           if (curr < dis_lim) {
-            if (cur_a > 6) { target_a = cur_a - 2; tag = "Зниження"; }
-            else if (cur_a == 6) { target_a = 0; tag = "Пауза (розряд)"; }
-          } else if (curr > chg_lim && soc >= (min_soc + 2.0)) {
-            if (cur_a == 0) { target_a = 6; tag = "Старт 6 А"; }
-            else if (cur_a < max_a) { target_a = (cur_a + 2 > max_a) ? max_a : (cur_a + 2); tag = "Підвищення"; }
-          }
-          if (target_a != cur_a) {
-            id(current_evse_amps) = target_a;
-            if (target_a == 0) {
-              id(send_evse_cmd)->execute("stop", "Стоп (" + tag + ")");
-            } else {
-              int idx = (32 - target_a) / 2;
-              if (idx < 0) idx = 0; if (idx > 13) idx = 13;
-              char buf[24];
-              snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx);
-              char lbl[32];
-              snprintf(lbl, sizeof(lbl), "%d А (%s)", target_a, tag.c_str());
-              id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
+            id(up_tick_counter) = 0;
+            int target_a = (cur_a > 6) ? (cur_a - 2) : 0;
+            if (target_a != cur_a) {
+              if (target_a == 0) {
+                id(stop_at_16a)->execute("Пауза (розряд)");
+              } else {
+                id(current_evse_amps) = target_a;
+                int idx = (32 - target_a) / 2;
+                if (idx < 0) idx = 0; if (idx > 13) idx = 13;
+                char buf[24];
+                snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx);
+                char lbl[32];
+                snprintf(lbl, sizeof(lbl), "%d А (Швидке зниження)", target_a);
+                id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
+              }
             }
+          } else if (curr > chg_lim && soc >= (min_soc + 2.0)) {
+            id(up_tick_counter) += 1;
+            if (id(up_tick_counter) >= 5) {
+              id(up_tick_counter) = 0;
+              int target_a = cur_a;
+              std::string tag = "";
+              if (cur_a == 0) { target_a = 6; tag = "Старт 6 А"; }
+              else if (cur_a < max_a) { target_a = (cur_a + 2 > max_a) ? max_a : (cur_a + 2); tag = "Підвищення"; }
+              if (target_a != cur_a) {
+                id(current_evse_amps) = target_a;
+                int idx = (32 - target_a) / 2;
+                if (idx < 0) idx = 0; if (idx > 13) idx = 13;
+                char buf[24];
+                snprintf(buf, sizeof(buf), "start\n%d\n0\n", idx);
+                char lbl[32];
+                snprintf(lbl, sizeof(lbl), "%d А (%s)", target_a, tag.c_str());
+                id(send_evse_cmd)->execute(std::string(buf), std::string(lbl));
+              }
+            }
+          } else {
+            id(up_tick_counter) = 0;
           }
 button:
   - platform: template
@@ -143,8 +170,7 @@ button:
   - platform: template
     name: "Авто: Зупинити зарядку (Вручну)"
     on_press:
-      - script.execute: {id: send_evse_cmd, cmd: "stop", label: "Стоп"}
-      - globals.set: {id: current_evse_amps, value: "0"}
+      - script.execute: {id: stop_at_16a, reason: "Вручну"}
 binary_sensor:
   - platform: jk_bms_ble
     jk_bms_ble_id: bms0
