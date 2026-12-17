@@ -89,7 +89,7 @@ script:
       - script.execute: {id: send_evse_cmd, cmd: "stop", label: !lambda 'return "Стоп на 16 А (" + reason + ")";'}
       - lambda: 'id(current_evse_amps) = 0; id(evse_real_amps).publish_state(0);'
 interval:
-  - interval: 20s
+  - interval: 10s
     then: [{script.execute: sync_evse_cloud}]
   - interval: 3s
     then:
@@ -134,12 +134,13 @@ interval:
             char b[24], l[40]; snprintf(b, sizeof(b), "start\n%d\n0\n", idx); snprintf(l, sizeof(l), "%d А (%s)", a, tag);
             id(send_evse_cmd)->execute(std::string(b), std::string(l));
           };
-          if (!isnan(gv) && gv > 100 && gv < min_gv) {
+                    if (!isnan(gv) && gv > 100 && gv < min_gv) {
             id(up_tick_counter) = 0;
-            if (cur_a > 6) send_a(cur_a - 2, "Низька мережа"); else if (cur_a == 6) id(stop_at_16a)->execute("Низька мережа");
+            if (millis() - id(last_cmd_ms) >= 10000) {
+              if (cur_a > 6) send_a(cur_a - 2, "Низька мережа"); else if (cur_a == 6) id(stop_at_16a)->execute("Низька мережа");
+            }
             return;
-          }
-          bool v_ok = isnan(gv) || gv >= (min_gv + 5);
+          }          bool v_ok = isnan(gv) || gv >= (min_gv + 5);
           if (!day) {
             if (!id(evse_night_grid_mode).state) { if (cur_a) id(stop_at_16a)->execute("Кінець дня"); return; }
             if (curr < n_lim) { id(up_tick_counter) = 0; if (cur_a) id(stop_at_16a)->execute("Блекаут вночі"); return; }
