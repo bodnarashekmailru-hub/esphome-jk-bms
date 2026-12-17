@@ -1,4 +1,4 @@
- esphome:
+esphome:
   name: jk-bms-monitor
   libraries: [WiFi]
   includes: [<WiFi.h>, <esp_tls.h>]
@@ -9,7 +9,6 @@ esp32:
     sdkconfig_options:
       CONFIG_ESP_TLS_INSECURE: "y"
       CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY: "y"
-
 wifi:
   networks: [{ssid: "TP-Link_9FEF", password: "01585346"}]
   ap: {ssid: "JK-BMS-Setup"}
