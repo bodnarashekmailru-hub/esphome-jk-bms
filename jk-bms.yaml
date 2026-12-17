@@ -167,9 +167,9 @@ switch:
             - lambda: 'id(current_evse_amps) = 16; id(evse_real_amps).publish_state(16);'
   - {platform: template, name: "1.05 Авто: Нічний заряд від мережі", id: evse_night_grid_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_OFF}
   - {platform: template, name: "3.01 ТЕН: Автоматика", id: relay_auto, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
-  - {platform: gpio, pin: GPIO3, name: "3.02 ТЕН 1 (GPIO3)", id: relay1}
-  - {platform: gpio, pin: GPIO4, name: "3.03 ТЕН 2 (GPIO4)", id: relay2}
-  - {platform: gpio, pin: GPIO5, name: "3.04 ТЕН 3 (GPIO5)", id: relay3}
+  - {platform: gpio, pin: GPIO3, name: "3.02 ТЕН 1 (GPIO2)", id: relay1}
+  - {platform: gpio, pin: GPIO4, name: "3.03 ТЕН 2 (GPIO3)", id: relay2}
+  - {platform: gpio, pin: GPIO5, name: "3.04 ТЕН 3 (GPIO4)", id: relay3}
 sensor:
   - {platform: template, name: "1.02 Авто: Струм станції (факт)", id: evse_real_amps, unit_of_measurement: "А", accuracy_decimals: 0}
   - {platform: template, name: "1.03 Авто: Напруга мережі", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0}
