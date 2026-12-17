@@ -1,7 +1,7 @@
 esphome:
   name: jk-bms-monitor
   libraries: [WiFi]
-  includes: [<WiFi.h>]
+  includes: [<WiFi.h>, <esp_tls.h>]
 esp32:
   board: esp32-c3-devkitm-1
   framework: {type: arduino}
@@ -45,23 +45,39 @@ script:
           WiFiClient client; client.setTimeout(1500);
           if (client.connect("192.168.0.114", 80)) {
             client.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
-            delay(200); while (client.available()) client.read();
-            if (!cmd.empty()) {
-              size_t len = cmd.length(); uint8_t h[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78}; client.write(h, 6);
-              for (size_t i = 0; i < len; i++) { uint8_t m = cmd[i] ^ h[2 + (i % 4)]; client.write(&m, 1); }
+            delay(150); while (client.available()) client.read();
+            size_t len = cmd.length(); uint8_t h[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78}; client.write(h, 6);
+            for (size_t i = 0; i < len; i++) { uint8_t m = cmd[i] ^ h[2 + (i % 4)]; client.write(&m, 1); }
+            delay(100); client.stop();
+            id(evse_cmd_status).publish_state("ОК: " + label);
+          } else id(evse_cmd_status).publish_state("Помилка зв'язку з 192.168.0.114");
+  - id: poll_cloud_voltage
+    then:
+      - lambda: |-
+          esp_tls_cfg_t cfg = {}; cfg.skip_common_name = true; cfg.timeout_ms = 2500;
+          esp_tls_t *tls = esp_tls_conn_http_new("https://electros.org.ua", &cfg);
+          if (tls != nullptr) {
+            const char *req = "GET /ws/ HTTP/1.1\r\nHost: electros.org.ua\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: example-protocol\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            esp_tls_conn_write(tls, req, strlen(req)); delay(200);
+            char rx[512]; esp_tls_conn_read(tls, rx, sizeof(rx));
+            const char *msg = "site b8552"; size_t len = strlen(msg);
+            uint8_t h[16] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
+            for (size_t i = 0; i < len; i++) h[6 + i] = msg[i] ^ h[2 + (i % 4)];
+            esp_tls_conn_write(tls, h, 6 + len); delay(250);
+            int n = esp_tls_conn_read(tls, rx, sizeof(rx) - 1);
+            esp_tls_conn_delete(tls);
+            if (n > 15) {
+              std::string raw = "";
+              for (int i = 0; i < n; i++) { char c = rx[i]; if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c; }
+              int line = 0; std::string cur = "";
+              for (char c : raw) {
+                if (c == '\n') {
+                  if (line == 10 && !cur.empty()) { float v = atof(cur.c_str()); if (v >= 100 && v <= 280) id(evse_grid_voltage).publish_state(v); }
+                  line++; cur = "";
+                } else cur += c;
+              }
             }
-            delay(200); std::string raw = "";
-            while (client.available()) { char c = (char)client.read(); if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c; }
-            client.stop();
-            int line = 0; std::string cur = "";
-            for (char c : raw) {
-              if (c == '\n') {
-                if (line == 10 && !cur.empty()) { float v = atof(cur.c_str()); if (v >= 100 && v <= 280) id(evse_grid_voltage).publish_state(v); }
-                line++; cur = "";
-              } else cur += c;
-            }
-            if (!label.empty()) id(evse_cmd_status).publish_state("ОК: " + label);
-          } else if (!label.empty()) id(evse_cmd_status).publish_state("Помилка зв'язку з 192.168.0.114");
+          }
   - id: stop_at_16a
     parameters: {reason: std::string}
     then:
@@ -70,11 +86,12 @@ script:
       - script.execute: {id: send_evse_cmd, cmd: "stop", label: !lambda 'return "Стоп на 16 А (" + reason + ")";'}
       - globals.set: {id: current_evse_amps, value: "0"}
 interval:
+  - interval: 20s
+    then:
+      - script.execute: poll_cloud_voltage
   - interval: 3s
     then:
       - lambda: |-
-          static int poll = 0;
-          if (++poll >= 5) { poll = 0; id(send_evse_cmd)->execute("", ""); }
           if (!id(evse_auto_mode).state || isnan(id(bms_soc).state) || isnan(id(bms_current).state)) return;
           float soc = id(bms_soc).state, curr = id(bms_current).state, gv = id(evse_grid_voltage).state;
           float min_v = id(cfg_min_grid_v).state, dis_l = id(cfg_discharge_limit).state, chg_l = id(cfg_charge_limit).state;
@@ -125,4 +142,3 @@ switch:
   - {platform: template, name: "1.04 Авто: Нічний заряд від мережі", id: evse_night_grid_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_OFF}
 sensor:
   - {platform: template, name: "1.02 Авто: Напруга мережі", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0}
-  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "2.02 АКБ: Заряд батареї", id: bms_soc}, total_voltage: {name: "2.03 АКБ: Загальна напруга"}, current: {name: "2.04 АКБ: Струм", id: bms_current}, power: {name: "2.05 АКБ: Потужність"}, min_cell_voltage: {name: "2.06 АКБ: Мін. напруга комірки"}, max_cell_voltage: {name: "2.07 АКБ: Макс. напруга комірки"}, delta_cell_voltage: {name: "2.08 АКБ: Різниця комірок"}, temperature_sensor_1: {name: "2.09 АКБ: Температура 1"}, temperature_sensor_2: {name: "2.10 АКБ: Температура 2"}, power_tube_temperature: {name: "2.11 АКБ: Температура ключів"}}
