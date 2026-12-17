@@ -10,7 +10,9 @@ esp32:
       CONFIG_ESP_TLS_INSECURE: "y"
       CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY: "y"
 wifi:
-  networks: [{ssid: "TP-Link_9FEF", password: "01585346"}]
+  networks:
+    - {ssid: "Repeater-66E5D8", password: "26552417mv"}
+    - {ssid: "TP-Link_9FEF", password: "01585346"}
   ap: {ssid: "JK-BMS-Setup"}
 captive_portal:
 web_server: {port: 80}
