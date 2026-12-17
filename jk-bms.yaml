@@ -1,10 +1,15 @@
-esphome:
+ esphome:
   name: jk-bms-monitor
   libraries: [WiFi]
-  includes: [<WiFi.h>, <esp_tls.h>, <esp_crt_bundle.h>]
+  includes: [<WiFi.h>, <esp_tls.h>]
 esp32:
   board: esp32-c3-devkitm-1
-  framework: {type: arduino}
+  framework:
+    type: arduino
+    sdkconfig_options:
+      CONFIG_ESP_TLS_INSECURE: "y"
+      CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY: "y"
+
 wifi:
   networks: [{ssid: "TP-Link_9FEF", password: "01585346"}]
   ap: {ssid: "JK-BMS-Setup"}
@@ -57,7 +62,7 @@ script:
   - id: sync_evse_cloud
     then:
       - lambda: |-
-          esp_tls_cfg_t cfg = {}; cfg.crt_bundle_attach = esp_crt_bundle_attach; cfg.timeout_ms = 2500;
+          esp_tls_cfg_t cfg = {}; cfg.skip_common_name = true; cfg.timeout_ms = 2500;
           esp_tls_t *tls = esp_tls_conn_http_new("https://electros.org.ua", &cfg);
           if (tls != nullptr) {
             const char *req = "GET /ws/ HTTP/1.1\r\nHost: electros.org.ua\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: example-protocol\r\nSec-WebSocket-Version: 13\r\n\r\n";
