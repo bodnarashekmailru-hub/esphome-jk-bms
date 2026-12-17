@@ -153,7 +153,18 @@ button:
 binary_sensor:
   - {platform: jk_bms_ble, jk_bms_ble_id: bms0, online_status: {name: "2.01 АКБ: Зв'язок з BMS"}, charging: {name: "2.14 АКБ: Заряд активний"}, discharging: {name: "2.15 АКБ: Розряд активний"}, balancing: {name: "2.16 АКБ: Балансування активне"}}
 switch:
-  - {platform: template, name: "1.04 Авто: Увімкнути автоматику", id: evse_auto_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
+  - platform: template
+    name: "1.04 Авто: Увімкнути автоматику"
+    id: evse_auto_mode
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_off:
+      - if:
+          condition:
+            lambda: 'return id(current_evse_amps) > 16;'
+          then:
+            - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А (Вимк. авто)"}
+            - lambda: 'id(current_evse_amps) = 16; id(evse_real_amps).publish_state(16);'
   - {platform: template, name: "1.05 Авто: Нічний заряд від мережі", id: evse_night_grid_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_OFF}
   - {platform: template, name: "3.01 ТЕН: Автоматика", id: relay_auto, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
   - {platform: gpio, pin: GPIO3, name: "3.02 ТЕН 1 (GPIO3)", id: relay1}
