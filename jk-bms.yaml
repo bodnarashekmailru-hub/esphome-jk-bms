@@ -12,7 +12,7 @@ wifi:
 captive_portal:
 web_server: {port: 80}
 ota: [{platform: esphome}]
-logger: {level: INFO}
+logger: {level: WARN}
 time:
   - {platform: sntp, id: sntp_time, timezone: Europe/Kyiv}
 esp32_ble_tracker:
@@ -42,15 +42,15 @@ script:
     parameters: {cmd: std::string, label: std::string}
     then:
       - lambda: |-
-          WiFiClient client; client.setTimeout(2000);
+          WiFiClient client; client.setTimeout(1500);
           if (client.connect("192.168.0.114", 80)) {
             client.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
-            delay(250); while (client.available()) client.read();
+            delay(200); while (client.available()) client.read();
             if (!cmd.empty()) {
               size_t len = cmd.length(); uint8_t h[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78}; client.write(h, 6);
               for (size_t i = 0; i < len; i++) { uint8_t m = cmd[i] ^ h[2 + (i % 4)]; client.write(&m, 1); }
             }
-            delay(250); std::string raw = "";
+            delay(200); std::string raw = "";
             while (client.available()) { char c = (char)client.read(); if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c; }
             client.stop();
             int line = 0; std::string cur = "";
@@ -74,7 +74,7 @@ interval:
     then:
       - lambda: |-
           static int poll = 0;
-          if (++poll >= 2) { poll = 0; id(send_evse_cmd)->execute("", ""); }
+          if (++poll >= 5) { poll = 0; id(send_evse_cmd)->execute("", ""); }
           if (!id(evse_auto_mode).state || isnan(id(bms_soc).state) || isnan(id(bms_current).state)) return;
           float soc = id(bms_soc).state, curr = id(bms_current).state, gv = id(evse_grid_voltage).state;
           float min_v = id(cfg_min_grid_v).state, dis_l = id(cfg_discharge_limit).state, chg_l = id(cfg_charge_limit).state;
