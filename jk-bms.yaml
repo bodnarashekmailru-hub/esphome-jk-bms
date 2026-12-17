@@ -1,7 +1,7 @@
 esphome:
   name: jk-bms-monitor
   libraries: [WiFi]
-  includes: [<WiFi.h>, <esp_tls.h>]
+  includes: [<WiFi.h>, <esp_tls.h>, <esp_crt_bundle.h>]
 esp32:
   board: esp32-c3-devkitm-1
   framework: {type: arduino}
@@ -57,7 +57,7 @@ script:
   - id: sync_evse_cloud
     then:
       - lambda: |-
-          esp_tls_cfg_t cfg = {}; cfg.skip_common_name = true; cfg.timeout_ms = 2500;
+          esp_tls_cfg_t cfg = {}; cfg.crt_bundle_attach = esp_crt_bundle_attach; cfg.timeout_ms = 2500;
           esp_tls_t *tls = esp_tls_conn_http_new("https://electros.org.ua", &cfg);
           if (tls != nullptr) {
             const char *req = "GET /ws/ HTTP/1.1\r\nHost: electros.org.ua\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: example-protocol\r\nSec-WebSocket-Version: 13\r\n\r\n";
@@ -91,6 +91,15 @@ interval:
   - interval: 3s
     then:
       - lambda: |-
+          float cells[16] = {id(c1).state, id(c2).state, id(c3).state, id(c4).state, id(c5).state, id(c6).state, id(c7).state, id(c8).state, id(c9).state, id(c10).state, id(c11).state, id(c12).state, id(c13).state, id(c14).state, id(c15).state, id(c16).state};
+          float min_v = 99.0, max_v = 0.0; int min_i = 0, max_i = 0;
+          for (int i = 0; i < 16; i++) {
+            if (!isnan(cells[i]) && cells[i] > 1.0) {
+              if (cells[i] < min_v) { min_v = cells[i]; min_i = i + 1; }
+              if (cells[i] > max_v) { max_v = cells[i]; max_i = i + 1; }
+            }
+          }
+          if (min_i > 0) { id(min_cell_num).publish_state(min_i); id(max_cell_num).publish_state(max_i); }
           if (isnan(id(bms_soc).state) || isnan(id(bms_current).state) || isnan(id(bms_volt).state)) return;
           float soc = id(bms_soc).state, curr = id(bms_current).state, volt = id(bms_volt).state;
           if (id(relay_auto).state) {
@@ -103,7 +112,7 @@ interval:
             ctrl_r(id(relay3), id(r3_soc).state, id(r3_v).state);
           }
           if (!id(evse_auto_mode).state) return;
-          float gv = id(evse_grid_voltage).state, min_v = id(cfg_min_grid_v).state, dis_l = id(cfg_discharge_limit).state, chg_l = id(cfg_charge_limit).state;
+          float gv = id(evse_grid_voltage).state, min_gv = id(cfg_min_grid_v).state, dis_l = id(cfg_discharge_limit).state, chg_l = id(cfg_charge_limit).state;
           float min_s = id(cfg_min_soc).state, n_lim = id(cfg_night_blackout_limit).state;
           int max_a = id(cfg_max_amps).state, h1 = id(cfg_start_hour).state, h2 = id(cfg_stop_hour).state, n_a = id(cfg_night_amps).state, cur_a = id(current_evse_amps);
           auto now = id(sntp_time).now();
@@ -113,12 +122,12 @@ interval:
             char b[24], l[40]; snprintf(b, sizeof(b), "start\n%d\n0\n", idx); snprintf(l, sizeof(l), "%d А (%s)", a, tag);
             id(send_evse_cmd)->execute(std::string(b), std::string(l));
           };
-          if (!isnan(gv) && gv > 100 && gv < min_v) {
+          if (!isnan(gv) && gv > 100 && gv < min_gv) {
             id(up_tick_counter) = 0;
             if (cur_a > 6) send_a(cur_a - 2, "Низька мережа"); else if (cur_a == 6) id(stop_at_16a)->execute("Низька мережа");
             return;
           }
-          bool v_ok = isnan(gv) || gv >= (min_v + 5);
+          bool v_ok = isnan(gv) || gv >= (min_gv + 5);
           if (!day) {
             if (!id(evse_night_grid_mode).state) { if (cur_a) id(stop_at_16a)->execute("Кінець дня"); return; }
             if (curr < n_lim) { id(up_tick_counter) = 0; if (cur_a) id(stop_at_16a)->execute("Блекаут вночі"); return; }
@@ -149,4 +158,6 @@ switch:
 sensor:
   - {platform: template, name: "1.02 Авто: Струм станції (факт)", id: evse_real_amps, unit_of_measurement: "А", accuracy_decimals: 0}
   - {platform: template, name: "1.03 Авто: Напруга мережі", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0}
-  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "2.02 АКБ: Заряд батареї", id: bms_soc}, total_voltage: {name: "2.03 АКБ: Загальна напруга", id: bms_volt}, current: {name: "2.04 АКБ: Струм", id: bms_current}, power: {name: "2.05 АКБ: Потужність"}, min_cell_voltage: {name: "2.06 АКБ: Мін. напруга комірки"}, min_voltage_cell: {name: "2.07 АКБ: Номер мін. комірки"}, max_cell_voltage: {name: "2.08 АКБ: Макс. напруга комірки"}, max_voltage_cell: {name: "2.09 АКБ: Номер макс. комірки"}, delta_cell_voltage: {name: "2.10 АКБ: Різниця комірок"}, temperature_sensor_1: {name: "2.11 АКБ: Температура 1"}, temperature_sensor_2: {name: "2.12 АКБ: Температура 2"}, power_tube_temperature: {name: "2.13 АКБ: Температура ключів"}}
+  - {platform: template, name: "2.07 АКБ: Номер мін. комірки", id: min_cell_num, accuracy_decimals: 0}
+  - {platform: template, name: "2.09 АКБ: Номер макс. комірки", id: max_cell_num, accuracy_decimals: 0}
+  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "2.02 АКБ: Заряд батареї", id: bms_soc}, total_voltage: {name: "2.03 АКБ: Загальна напруга", id: bms_volt}, current: {name: "2.04 АКБ: Струм", id: bms_current}, power: {name: "2.05 АКБ: Потужність"}, min_cell_voltage: {name: "2.06 АКБ: Мін. напруга комірки"}, max_cell_voltage: {name: "2.08 АКБ: Макс. напруга комірки"}, delta_cell_voltage: {name: "2.10 АКБ: Різниця комірок"}, temperature_sensor_1: {name: "2.11 АКБ: Температура 1"}, temperature_sensor_2: {name: "2.12 АКБ: Температура 2"}, power_tube_temperature: {name: "2.13 АКБ: Температура ключів"}, cell_voltage_1: {id: c1, internal: true}, cell_voltage_2: {id: c2, internal: true}, cell_voltage_3: {id: c3, internal: true}, cell_voltage_4: {id: c4, internal: true}, cell_voltage_5: {id: c5, internal: true}, cell_voltage_6: {id: c6, internal: true}, cell_voltage_7: {id: c7, internal: true}, cell_voltage_8: {id: c8, internal: true}, cell_voltage_9: {id: c9, internal: true}, cell_voltage_10: {id: c10, internal: true}, cell_voltage_11: {id: c11, internal: true}, cell_voltage_12: {id: c12, internal: true}, cell_voltage_13: {id: c13, internal: true}, cell_voltage_14: {id: c14, internal: true}, cell_voltage_15: {id: c15, internal: true}, cell_voltage_16: {id: c16, internal: true}}
