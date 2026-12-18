@@ -28,6 +28,7 @@ globals:
   - {id: up_tick_counter, type: int, restore_value: no, initial_value: "0"}
   - {id: ten_up_ticks, type: int, restore_value: no, initial_value: "0"}
   - {id: last_cmd_ms, type: uint32_t, restore_value: no, initial_value: "0"}
+  - {id: wait_for_fresh_v, type: bool, restore_value: no, initial_value: "false"}
 text_sensor:
   - {platform: template, name: "1.01 Авто: Статус команди", id: evse_cmd_status, update_interval: never}
 number:
@@ -68,8 +69,9 @@ script:
             const char *msg = "site b8552"; size_t len = strlen(msg); uint8_t h[16] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
             for (size_t i = 0; i < len; i++) h[6 + i] = msg[i] ^ h[2 + (i % 4)];
             esp_tls_conn_write(tls, h, 6 + len); delay(250); int n = esp_tls_conn_read(tls, rx, sizeof(rx) - 1); esp_tls_conn_destroy(tls);
-                       if (n > 15) {
-              std::string raw = "", dbg = ""; for (int i = 2; i < n; i++) { char c = rx[i]; if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c; }
+            if (n > 15) {
+              std::string raw = "", dbg = "";
+              for (int i = 2; i < n; i++) { char c = rx[i]; if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c; }
               int line = 0, set_a = -1, st = -1; float v = -1; std::string cur = "";
               for (char c : raw) {
                 if (c == '\n') {
@@ -83,11 +85,10 @@ script:
                 } else cur += c;
               }
               id(evse_cmd_status).publish_state(dbg);
-              }
-              if (v >= 100 && v <= 280) id(evse_grid_voltage).publish_state(v);
+              if (v >= 100 && v <= 280) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
               if (set_a >= 6 && set_a <= 32 && st >= 0 && (millis() - id(last_cmd_ms) > 10000)) {
                 int real_a = (st != 2) ? 0 : set_a; id(evse_real_amps).publish_state(real_a);
-                if (real_a != id(current_evse_amps)) { id(current_evse_amps) = real_a; char sb[40]; snprintf(sb, sizeof(sb), "Синхр: %d А (статус %d)", real_a, st); id(evse_cmd_status).publish_state(std::string(sb)); }
+                if (real_a != id(current_evse_amps)) { id(current_evse_amps) = real_a; }
               }
             }
           }
@@ -97,9 +98,9 @@ script:
       - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "Фіксація 16 А"}
       - delay: 1s
       - script.execute: {id: send_evse_cmd, cmd: "stop", label: !lambda 'return "Стоп на 16 А (" + reason + ")";'}
-      - lambda: 'id(current_evse_amps) = 0; id(evse_real_amps).publish_state(0);'
+      - lambda: 'id(current_evse_amps) = 0; id(evse_real_amps).publish_state(0); id(wait_for_fresh_v) = false;'
 interval:
-  - interval: 10s
+  - interval: 15s
     then: [{script.execute: sync_evse_cloud}]
   - interval: 3s
     then:
@@ -144,17 +145,19 @@ interval:
             char b[24], l[40]; snprintf(b, sizeof(b), "start\n%d\n0\n", idx); snprintf(l, sizeof(l), "%d А (%s)", a, tag);
             id(send_evse_cmd)->execute(std::string(b), std::string(l));
           };
-                    if (!isnan(gv) && gv > 100 && gv < min_gv) {
+          if (id(wait_for_fresh_v) && (millis() - id(last_cmd_ms) < 35000)) return;
+          if (!isnan(gv) && gv > 100 && gv < min_gv) {
             id(up_tick_counter) = 0;
-            if (millis() - id(last_cmd_ms) >= 10000) {
-              if (cur_a > 6) send_a(cur_a - 2, "Низька мережа"); else if (cur_a == 6) id(stop_at_16a)->execute("Низька мережа");
-            }
+            id(wait_for_fresh_v) = true;
+            if (cur_a > 6) send_a(cur_a - 2, "Низька мережа");
+            else if (cur_a == 6) id(stop_at_16a)->execute("Низька мережа");
             return;
-          }          bool v_ok = isnan(gv) || gv >= (min_gv + 5);
+          }
+          bool v_ok = isnan(gv) || gv >= (min_gv + 5);
           if (!day) {
             if (!id(evse_night_grid_mode).state) { if (cur_a) id(stop_at_16a)->execute("Кінець дня"); return; }
             if (curr < n_lim) { id(up_tick_counter) = 0; if (cur_a) id(stop_at_16a)->execute("Блекаут вночі"); return; }
-            if (cur_a < n_a && curr >= -2.0 && v_ok) { if (++id(up_tick_counter) >= 5) { id(up_tick_counter) = 0; send_a(cur_a == 0 ? 6 : std::min(n_a, cur_a + 2), "Ніч мережа"); } } else id(up_tick_counter) = 0;
+            if (cur_a < n_a && curr >= -2.0 && v_ok) { if (++id(up_tick_counter) >= 5) { id(up_tick_counter) = 0; id(wait_for_fresh_v) = true; send_a(cur_a == 0 ? 6 : std::min(n_a, cur_a + 2), "Ніч мережа"); } } else id(up_tick_counter) = 0;
             return;
           }
           if (soc < min_s) { if (cur_a) id(stop_at_16a)->execute("SOC < ліміту"); return; }
@@ -162,7 +165,7 @@ interval:
             id(up_tick_counter) = 0;
             if (cur_a > 6) send_a(cur_a - 2, "Швидке зниження"); else if (cur_a == 6) id(stop_at_16a)->execute("Пауза розряд");
           } else if (curr > chg_l && soc >= (min_s + 2) && v_ok) {
-            if (++id(up_tick_counter) >= 5) { id(up_tick_counter) = 0; int nxt = cur_a == 0 ? 6 : std::min(max_a, cur_a + 2); if (nxt != cur_a) send_a(nxt, cur_a == 0 ? "Старт 6 А" : "Підвищення"); }
+            if (++id(up_tick_counter) >= 5) { id(up_tick_counter) = 0; int nxt = cur_a == 0 ? 6 : std::min(max_a, cur_a + 2); if (nxt != cur_a) { id(wait_for_fresh_v) = true; send_a(nxt, cur_a == 0 ? "Старт 6 А" : "Підвищення"); } }
           } else id(up_tick_counter) = 0;
 button:
   - {platform: template, name: "1.06 Авто: Заряд 32 А (Вручну)", on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А"}}, {lambda: 'id(current_evse_amps) = 32; id(evse_real_amps).publish_state(32);'}]}
