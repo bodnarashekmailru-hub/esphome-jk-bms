@@ -94,10 +94,6 @@ script:
               }
             }
           }
-                if (real_a != id(current_evse_amps)) { id(current_evse_amps) = real_a; }
-              }
-            }
-          }
   - id: stop_at_16a
     parameters: {reason: std::string}
     then:
