@@ -68,11 +68,21 @@ script:
             const char *msg = "site b8552"; size_t len = strlen(msg); uint8_t h[16] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
             for (size_t i = 0; i < len; i++) h[6 + i] = msg[i] ^ h[2 + (i % 4)];
             esp_tls_conn_write(tls, h, 6 + len); delay(250); int n = esp_tls_conn_read(tls, rx, sizeof(rx) - 1); esp_tls_conn_destroy(tls);
-            if (n > 15) {
-              std::string raw = ""; for (int i = 0; i < n; i++) { char c = rx[i]; if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c; }
+                       if (n > 15) {
+              std::string raw = "", dbg = ""; for (int i = 2; i < n; i++) { char c = rx[i]; if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c; }
               int line = 0, set_a = -1, st = -1; float v = -1; std::string cur = "";
               for (char c : raw) {
-                if (c == '\n') { if (!cur.empty()) { if (line == 6) set_a = atoi(cur.c_str()); if (line == 7) st = atoi(cur.c_str()); if (line == 10) v = atof(cur.c_str()); } line++; cur = ""; } else cur += c;
+                if (c == '\n') {
+                  if (!cur.empty()) {
+                    dbg += std::to_string(line) + ":" + cur + " ";
+                    if (line == 6) set_a = atoi(cur.c_str());
+                    if (line == 7) st = atoi(cur.c_str());
+                    if (line == 9) v = atof(cur.c_str());
+                  }
+                  line++; cur = "";
+                } else cur += c;
+              }
+              id(evse_cmd_status).publish_state(dbg);
               }
               if (v >= 100 && v <= 280) id(evse_grid_voltage).publish_state(v);
               if (set_a >= 6 && set_a <= 32 && st >= 0 && (millis() - id(last_cmd_ms) > 10000)) {
