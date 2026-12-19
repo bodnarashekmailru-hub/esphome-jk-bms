@@ -57,7 +57,7 @@ script:
     parameters: {cmd: std::string, label: std::string}
     then:
       - lambda: |-
-          id(last_cmd_ms) = millis(); WiFiClient c; c.setTimeout(1500);
+          id(last_cmd_ms) = millis(); WiFiClient c; c.setTimeout(3000);
           if (c.connect("192.168.0.114", 80)) {
             c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
             delay(150); while (c.available()) c.read();
@@ -68,16 +68,16 @@ script:
   - id: sync_evse_cloud
     then:
       - lambda: |-
-          esp_tls_cfg_t cfg = {}; cfg.skip_common_name = true; cfg.timeout_ms = 2500;
+          esp_tls_cfg_t cfg = {}; cfg.skip_common_name = true; cfg.timeout_ms = 4500;
           esp_tls_t *tls = esp_tls_conn_http_new("https://electros.org.ua", &cfg);
           if (tls != nullptr) {
             const char *req = "GET /ws/ HTTP/1.1\r\nHost: electros.org.ua\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: example-protocol\r\nSec-WebSocket-Version: 13\r\n\r\n";
             esp_tls_conn_write(tls, req, strlen(req)); delay(200); char rx[1024]; esp_tls_conn_read(tls, rx, sizeof(rx));
             const char *msg = "site b8552"; size_t len = strlen(msg); uint8_t h[16] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
             for (size_t i = 0; i < len; i++) h[6 + i] = msg[i] ^ h[2 + (i % 4)];
-            esp_tls_conn_write(tls, h, 6 + len); delay(250);
+            esp_tls_conn_write(tls, h, 6 + len); delay(600);
             int n = esp_tls_conn_read(tls, rx, sizeof(rx) - 1);
-            if (n > 0 && n < 250) { delay(200); int n2 = esp_tls_conn_read(tls, rx + n, sizeof(rx) - 1 - n); if (n2 > 0) n += n2; }
+            if (n > 0 && n < 250) { delay(350); int n2 = esp_tls_conn_read(tls, rx + n, sizeof(rx) - 1 - n); if (n2 > 0) n += n2; }
             esp_tls_conn_destroy(tls);
             if (n > 15) {
               std::string raw = "";
