@@ -76,9 +76,9 @@ script:
             const char *msg = "site b8552"; size_t len = strlen(msg); uint8_t h[16] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
             for (size_t i = 0; i < len; i++) h[6 + i] = msg[i] ^ h[2 + (i % 4)];
             esp_tls_conn_write(tls, h, 6 + len); delay(250);
-int n = esp_tls_conn_read(tls, rx, sizeof(rx) - 1);
-if (n > 0 && n < 250) { delay(200); int n2 = esp_tls_conn_read(tls, rx + n, sizeof(rx) - 1 - n); if (n2 > 0) n += n2; }
-esp_tls_conn_destroy(tls);
+            int n = esp_tls_conn_read(tls, rx, sizeof(rx) - 1);
+            if (n > 0 && n < 250) { delay(200); int n2 = esp_tls_conn_read(tls, rx + n, sizeof(rx) - 1 - n); if (n2 > 0) n += n2; }
+            esp_tls_conn_destroy(tls);
             if (n > 15) {
               std::string raw = "";
               for (int i = 2; i < n; i++) { char c = rx[i]; if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c; }
