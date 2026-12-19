@@ -34,7 +34,7 @@ globals:
   - {id: pre_up_v, type: float, restore_value: no, initial_value: "0"}
   - {id: v_target_up, type: float, restore_value: no, initial_value: "0"}
   - {id: wait_for_fresh_v, type: bool, restore_value: no, initial_value: "false"}
-  text_sensor:
+text_sensor:
   - {platform: template, name: "1.01 Авто: Статус команди", id: evse_cmd_status, update_interval: never}
 number:
   - {platform: template, name: "1.10 Налашт: Макс. струм день (А)", id: cfg_max_amps, min_value: 6, max_value: 32, step: 2, initial_value: 32, optimistic: true, restore_value: true}
