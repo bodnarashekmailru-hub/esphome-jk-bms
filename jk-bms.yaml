@@ -11,7 +11,6 @@ esp32:
       CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY: "y"
 wifi:
   networks:
-    - {ssid: "Repeater-66E5D8", password: "26552417mv"}
     - {ssid: "TP-Link_9FEF", password: "01585346"}
   ap: {ssid: "JK-BMS-Setup"}
 captive_portal:
@@ -36,9 +35,6 @@ globals:
   - {id: wait_for_fresh_v, type: bool, restore_value: no, initial_value: "false"}
 text_sensor:
   - {platform: template, name: "1.01 Авто: Статус команди", id: evse_cmd_status, update_interval: never}
-  - platform: wifi_info
-    ssid:
-      name: "0.02 Wi-Fi мережа"
 number:
   - {platform: template, name: "1.10 Налашт: Макс. струм день (А)", id: cfg_max_amps, min_value: 6, max_value: 32, step: 2, initial_value: 32, optimistic: true, restore_value: true}
   - {platform: template, name: "1.11 Налашт: Ліміт розряду день (А)", id: cfg_discharge_limit, min_value: -40, max_value: 0, step: 1, initial_value: -5, optimistic: true, restore_value: true}
@@ -75,10 +71,10 @@ script:
           esp_tls_t *tls = esp_tls_conn_http_new("https://electros.org.ua", &cfg);
           if (tls != nullptr) {
             const char *req = "GET /ws/ HTTP/1.1\r\nHost: electros.org.ua\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: example-protocol\r\nSec-WebSocket-Version: 13\r\n\r\n";
-            esp_tls_conn_write(tls, req, strlen(req)); delay(200); char rx[1024]; esp_tls_conn_read(tls, rx, sizeof(rx));
+            esp_tls_conn_write(tls, req, strlen(req)); delay(250); char rx[1024]; esp_tls_conn_read(tls, rx, sizeof(rx));
             const char *msg = "site b8552"; size_t len = strlen(msg); uint8_t h[16] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
             for (size_t i = 0; i < len; i++) h[6 + i] = msg[i] ^ h[2 + (i % 4)];
-            esp_tls_conn_write(tls, h, 6 + len); delay(600);
+            esp_tls_conn_write(tls, h, 6 + len); delay(650);
             int n = esp_tls_conn_read(tls, rx, sizeof(rx) - 1);
             if (n > 0 && n < 250) { delay(350); int n2 = esp_tls_conn_read(tls, rx + n, sizeof(rx) - 1 - n); if (n2 > 0) n += n2; }
             esp_tls_conn_destroy(tls);
@@ -99,8 +95,10 @@ script:
                   line++; cur = "";
                 } else cur += c;
               }
+              if (v >= 100 && v <= 280) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
               if (set_a >= 6 && set_a <= 32 && st >= 0 && (millis() - id(last_cmd_ms) > 30000)) {
-                int real_a = (st != 2 && st != 18) ? 0 : ((set_a >= 6 && set_a <= 32) ? set_a : id(current_evse_amps)); id(evse_real_amps).publish_state(real_a);
+                int real_a = (st != 2 && st != 18) ? 0 : ((set_a >= 6 && set_a <= 32) ? set_a : id(current_evse_amps));
+                id(evse_real_amps).publish_state(real_a);
                 if (real_a != id(current_evse_amps)) {
                   id(current_evse_amps) = real_a;
                   char sb[40]; snprintf(sb, sizeof(sb), "Синхр: %d А (статус %d)", real_a, st);
@@ -112,12 +110,12 @@ script:
   - id: stop_at_16a
     parameters: {reason: std::string}
     then:
+      - lambda: 'id(last_cmd_ms) = millis(); id(current_evse_amps) = 0; id(evse_real_amps).publish_state(0); id(wait_for_fresh_v) = false;'
       - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "Фіксація 16 А"}
       - delay: 1s
       - script.execute: {id: send_evse_cmd, cmd: "stop", label: !lambda 'return "Стоп на 16 А (" + reason + ")";'}
-      - lambda: 'id(current_evse_amps) = 0; id(evse_real_amps).publish_state(0); id(wait_for_fresh_v) = false;'
 interval:
-  - interval: 15s
+  - interval: 20s
     then: [{script.execute: sync_evse_cloud}]
   - interval: 3s
     then:
@@ -180,14 +178,14 @@ interval:
             float base_v = (id(pre_up_v) > min_gv) ? id(pre_up_v) : (min_gv + 4.0f);
             id(v_target_up) = std::max(id(v_target_up), base_v + 4.0f);
             if (cur_a > 6) send_a(cur_a - 2, "Низька мережа");
-            else if (cur_a == 6) id(stop_at_16a)->execute("Низька мережа");
+            else if (cur_a == 6 && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("Низька мережа");
             return;
           }
           float req_v_up = std::max(min_gv + 5.0f, id(v_target_up));
           bool v_ok = (isnan(gv) || gv >= req_v_up) && (id(last_drop_ms) == 0 || (millis() - id(last_drop_ms) >= 600000));
           if (!day) {
-            if (!id(evse_night_grid_mode).state) { if (cur_a) { id(v_target_up) = 0; id(stop_at_16a)->execute("Кінець дня"); } return; }
-            if (curr < n_lim) { id(up_tick_counter) = 0; if (cur_a) id(stop_at_16a)->execute("Блекаут вночі"); return; }
+            if (!id(evse_night_grid_mode).state) { if (cur_a && !id(stop_at_16a)->is_running()) { id(v_target_up) = 0; id(stop_at_16a)->execute("Кінець дня"); } return; }
+            if (curr < n_lim) { id(up_tick_counter) = 0; if (cur_a && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("Блекаут вночі"); return; }
             if (cur_a < n_a && curr >= -2.0 && v_ok) {
               if (++id(up_tick_counter) >= 5) {
                 id(up_tick_counter) = 0; id(wait_for_fresh_v) = true;
@@ -197,11 +195,11 @@ interval:
             } else id(up_tick_counter) = 0;
             return;
           }
-          if (soc < min_s) { if (cur_a) id(stop_at_16a)->execute("SOC < ліміту"); return; }
+          if (soc < min_s) { if (cur_a && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("SOC < ліміту"); return; }
           float req_chg = (cur_a == 0) ? std::max(28.0f, chg_l) : chg_l;
           if (curr < dis_l) {
             id(up_tick_counter) = 0;
-            if (cur_a > 6) send_a(cur_a - 2, "Швидке зниження"); else if (cur_a == 6) id(stop_at_16a)->execute("Пауза розряд");
+            if (cur_a > 6) send_a(cur_a - 2, "Швидке зниження"); else if (cur_a == 6 && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("Пауза розряд");
           } else if (curr > req_chg && soc >= (min_s + 2) && v_ok) {
             if (++id(up_tick_counter) >= 5) {
               id(up_tick_counter) = 0;
@@ -250,5 +248,3 @@ sensor:
   - {platform: template, name: "1.03 Авто: Напруга мережі", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0}
   - {platform: template, name: "2.07 АКБ: Номер мін. комірки", id: min_cell_num, accuracy_decimals: 0}
   - {platform: template, name: "2.09 АКБ: Номер макс. комірки", id: max_cell_num, accuracy_decimals: 0}
-  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "2.02 АКБ: Заряд батареї", id: bms_soc}, total_voltage: {name: "2.03 АКБ: Загальна напруга", id: bms_volt}, current: {name: "2.04 АКБ: Струм", id: bms_current}, power: {name: "2.05 АКБ: Потужність"}, min_cell_voltage: {name: "2.06 АКБ: Мін. напруга комірки"}, max_cell_voltage: {name: "2.08 АКБ: Макс. напруга комірки"}, delta_cell_voltage: {name: "2.10 АКБ: Різниця комірок"}, temperature_sensor_1: {name: "2.11 АКБ: Температура 1"}, temperature_sensor_2: {name: "2.12 АКБ: Температура 2"}, power_tube_temperature: {name: "2.13 АКБ: Температура ключів"}, cell_voltage_1: {id: c1, internal: true}, cell_voltage_2: {id: c2, internal: true}, cell_voltage_3: {id: c3, internal: true}, cell_voltage_4: {id: c4, internal: true}, cell_voltage_5: {id: c5, internal: true}, cell_voltage_6: {id: c6, internal: true}, cell_voltage_7: {id: c7, internal: true}, cell_voltage_8: {id: c8, internal: true}, cell_voltage_9: {id: c9, internal: true}, cell_voltage_10: {id: c10, internal: true}, cell_voltage_11: {id: c11, internal: true}, cell_voltage_12: {id: c12, internal: true}, cell_voltage_13: {id: c13, internal: true}, cell_voltage_14: {id: c14, internal: true}, cell_voltage_15: {id: c15, internal: true}, cell_voltage_16: {id: c16, internal: true}}
-  - {platform: wifi_signal, name: "0.01 Wi-Fi сигнал (dBm)", update_interval: 30s}
