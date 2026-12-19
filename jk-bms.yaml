@@ -20,6 +20,7 @@ ota: [{platform: esphome}]
 logger: {level: WARN}
 time: [{platform: sntp, id: sntp_time, timezone: Europe/Kyiv}]
 esp32_ble_tracker:
+  scan_parameters: {active: false}
 ble_client: [{mac_address: "A4:C1:38:12:49:A0", id: client0}]
 external_components: [{source: {type: local, path: components}}]
 jk_bms_ble: [{ble_client_id: client0, id: bms0, protocol_version: jk02_32s}]
@@ -27,6 +28,7 @@ globals:
   - {id: current_evse_amps, type: int, restore_value: no, initial_value: "0"}
   - {id: up_tick_counter, type: int, restore_value: no, initial_value: "0"}
   - {id: ten_up_ticks, type: int, restore_value: no, initial_value: "0"}
+  - {id: boiler_up_ticks, type: int, restore_value: no, initial_value: "0"}
   - {id: last_cmd_ms, type: uint32_t, restore_value: no, initial_value: "0"}
   - {id: wait_for_fresh_v, type: bool, restore_value: no, initial_value: "false"}
 text_sensor:
@@ -34,17 +36,19 @@ text_sensor:
 number:
   - {platform: template, name: "1.10 Налашт: Макс. струм день (А)", id: cfg_max_amps, min_value: 6, max_value: 32, step: 2, initial_value: 32, optimistic: true, restore_value: true}
   - {platform: template, name: "1.11 Налашт: Ліміт розряду день (А)", id: cfg_discharge_limit, min_value: -40, max_value: 0, step: 1, initial_value: -5, optimistic: true, restore_value: true}
-  - {platform: template, name: "1.12 Налашт: Поріг заряду для росту (А)", id: cfg_charge_limit, min_value: 1, max_value: 25, step: 1, initial_value: 2, optimistic: true, restore_value: true}
-  - {platform: template, name: "1.13 Налашт: Мін. заряд АКБ день (%)", id: cfg_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 30, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.12 Налашт: Поріг заряду для росту (А)", id: cfg_charge_limit, min_value: 1, max_value: 25, step: 1, initial_value: 10, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.13 Налашт: Мін. заряд АКБ день (%)", id: cfg_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 40, optimistic: true, restore_value: true}
   - {platform: template, name: "1.14 Налашт: Година старту дня (0-23)", id: cfg_start_hour, min_value: 0, max_value: 23, step: 1, initial_value: 7, optimistic: true, restore_value: true}
   - {platform: template, name: "1.15 Налашт: Година кінця дня (0-23)", id: cfg_stop_hour, min_value: 0, max_value: 23, step: 1, initial_value: 23, optimistic: true, restore_value: true}
   - {platform: template, name: "1.16 Налашт: Струм ніч мережа (А)", id: cfg_night_amps, min_value: 6, max_value: 32, step: 2, initial_value: 16, optimistic: true, restore_value: true}
   - {platform: template, name: "1.17 Налашт: Стоп ніч при розряді (А)", id: cfg_night_blackout_limit, min_value: -50, max_value: -5, step: 1, initial_value: -15, optimistic: true, restore_value: true}
   - {platform: template, name: "1.18 Налашт: Мін. напруга мережі (В)", id: cfg_min_grid_v, min_value: 170, max_value: 220, step: 1, initial_value: 195, optimistic: true, restore_value: true}
-  - {platform: template, name: "3.05 ТЕН: Поріг вмикання (+А)", id: ten_on_amps, min_value: 5, max_value: 80, step: 1, initial_value: 40, optimistic: true, restore_value: true}
-  - {platform: template, name: "3.06 ТЕН: Поріг вимкнення (-А)", id: ten_off_amps, min_value: -30, max_value: 0, step: 1, initial_value: -5, optimistic: true, restore_value: true}
-  - {platform: template, name: "3.07 ТЕН: Мін. заряд АКБ (%)", id: ten_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 50, optimistic: true, restore_value: true}
-  - {platform: template, name: "3.08 ТЕН: Затримка вмикання (сек)", id: ten_delay_s, min_value: 3, max_value: 60, step: 1, initial_value: 10, optimistic: true, restore_value: true}
+  - {platform: template, name: "3.03 Бойлер: Поріг вмикання (+А)", id: boiler_on_amps, min_value: 10, max_value: 80, step: 1, initial_value: 40, optimistic: true, restore_value: true}
+  - {platform: template, name: "3.04 Бойлер: Мін. заряд АКБ (%)", id: boiler_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 60, optimistic: true, restore_value: true}
+  - {platform: template, name: "4.05 ТЕН: Поріг вмикання (+А)", id: ten_on_amps, min_value: 5, max_value: 80, step: 1, initial_value: 33, optimistic: true, restore_value: true}
+  - {platform: template, name: "4.06 ТЕН: Поріг вимкнення (-А)", id: ten_off_amps, min_value: -30, max_value: 0, step: 1, initial_value: -3, optimistic: true, restore_value: true}
+  - {platform: template, name: "4.07 ТЕН: Мін. заряд АКБ (%)", id: ten_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 75, optimistic: true, restore_value: true}
+  - {platform: template, name: "4.08 ТЕН: Затримка вмикання (сек)", id: ten_delay_s, min_value: 3, max_value: 60, step: 1, initial_value: 15, optimistic: true, restore_value: true}
 script:
   - id: send_evse_cmd
     parameters: {cmd: std::string, label: std::string}
@@ -121,8 +125,19 @@ interval:
           if (min_i > 0) { id(min_cell_num).publish_state(min_i); id(max_cell_num).publish_state(max_i); }
           if (isnan(id(bms_soc).state) || isnan(id(bms_current).state) || isnan(id(bms_volt).state)) return;
           float soc = id(bms_soc).state, curr = id(bms_current).state;
+          int req_ticks = std::max(1, (int)(id(ten_delay_s).state / 3.0));
+          if (id(boiler_auto).state) {
+            if (curr < id(ten_off_amps).state || soc < (id(boiler_min_soc).state - 3.0)) {
+              id(boiler_up_ticks) = 0;
+              if (id(relay_boiler).state) id(relay_boiler).turn_off();
+            } else if (curr >= id(boiler_on_amps).state && soc >= id(boiler_min_soc).state) {
+              if (++id(boiler_up_ticks) >= req_ticks) {
+                id(boiler_up_ticks) = 0;
+                if (!id(relay_boiler).state) id(relay_boiler).turn_on();
+              }
+            } else id(boiler_up_ticks) = 0;
+          }
           if (id(relay_auto).state) {
-            int req_ticks = std::max(1, (int)(id(ten_delay_s).state / 3.0));
             if (curr < id(ten_off_amps).state || soc < (id(ten_min_soc).state - 3.0)) {
               id(ten_up_ticks) = 0;
               if (id(relay3).state) id(relay3).turn_off();
@@ -135,9 +150,7 @@ interval:
                 else if (!id(relay2).state) id(relay2).turn_on();
                 else if (!id(relay3).state) id(relay3).turn_on();
               }
-            } else {
-              id(ten_up_ticks) = 0;
-            }
+            } else id(ten_up_ticks) = 0;
           }
           if (!id(evse_auto_mode).state) return;
           float gv = id(evse_grid_voltage).state, min_gv = id(cfg_min_grid_v).state, dis_l = id(cfg_discharge_limit).state, chg_l = id(cfg_charge_limit).state;
@@ -166,10 +179,11 @@ interval:
             return;
           }
           if (soc < min_s) { if (cur_a) id(stop_at_16a)->execute("SOC < ліміту"); return; }
+          float req_chg = (cur_a == 0) ? std::max(28.0f, chg_l) : chg_l;
           if (curr < dis_l) {
             id(up_tick_counter) = 0;
             if (cur_a > 6) send_a(cur_a - 2, "Швидке зниження"); else if (cur_a == 6) id(stop_at_16a)->execute("Пауза розряд");
-          } else if (curr > chg_l && soc >= (min_s + 2) && v_ok) {
+          } else if (curr > req_chg && soc >= (min_s + 2) && v_ok) {
             if (++id(up_tick_counter) >= 5) { id(up_tick_counter) = 0; int nxt = cur_a == 0 ? 6 : std::min(max_a, cur_a + 2); if (nxt != cur_a) { id(wait_for_fresh_v) = true; send_a(nxt, cur_a == 0 ? "Старт 6 А" : "Підвищення"); } }
           } else id(up_tick_counter) = 0;
 button:
@@ -192,10 +206,18 @@ switch:
             - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А (Вимк. авто)"}
             - lambda: 'id(current_evse_amps) = 16; id(evse_real_amps).publish_state(16);'
   - {platform: template, name: "1.05 Авто: Нічний заряд від мережі", id: evse_night_grid_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_OFF}
-  - {platform: template, name: "3.01 ТЕН: Автоматика", id: relay_auto, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
-  - {platform: gpio, pin: GPIO2, name: "3.02 ТЕН 1 (GPIO2)", id: relay1}
-  - {platform: gpio, pin: GPIO3, name: "3.03 ТЕН 2 (GPIO3)", id: relay2}
-  - {platform: gpio, pin: GPIO4, name: "3.04 ТЕН 3 (GPIO4)", id: relay3}
+  - platform: template
+    name: "3.01 Бойлер: Автоматика"
+    id: boiler_auto
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_off:
+      - switch.turn_off: relay_boiler
+  - {platform: gpio, pin: GPIO5, name: "3.02 Бойлер (GPIO5)", id: relay_boiler}
+  - {platform: template, name: "4.01 ТЕНи: Автоматика", id: relay_auto, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
+  - {platform: gpio, pin: GPIO2, name: "4.02 ТЕН 1 (GPIO2)", id: relay1}
+  - {platform: gpio, pin: GPIO3, name: "4.03 ТЕН 2 (GPIO3)", id: relay2}
+  - {platform: gpio, pin: GPIO4, name: "4.04 ТЕН 3 (GPIO4)", id: relay3}
 sensor:
   - {platform: template, name: "1.02 Авто: Струм станції (факт)", id: evse_real_amps, unit_of_measurement: "А", accuracy_decimals: 0}
   - {platform: template, name: "1.03 Авто: Напруга мережі", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0}
