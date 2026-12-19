@@ -92,7 +92,7 @@ script:
               }
               if (v >= 100 && v <= 280) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
               if (set_a >= 6 && set_a <= 32 && st >= 0 && (millis() - id(last_cmd_ms) > 30000)) {
-                int real_a = (st != 2) ? 0 : set_a; id(evse_real_amps).publish_state(real_a);
+                int real_a = (st != 2 && st != 18) ? 0 : set_a; id(evse_real_amps).publish_state(real_a);
                 if (real_a != id(current_evse_amps)) {
                   id(current_evse_amps) = real_a;
                   char sb[40]; snprintf(sb, sizeof(sb), "Синхр: %d А (статус %d)", real_a, st);
