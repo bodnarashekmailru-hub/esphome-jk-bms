@@ -36,7 +36,7 @@ globals:
   - {id: wait_for_fresh_v, type: bool, restore_value: no, initial_value: "false"}
 text_sensor:
   - {platform: template, name: "1.01 Авто: Статус команди", id: evse_cmd_status, update_interval: never}
-    - platform: wifi_info
+  - platform: wifi_info
     ssid:
       name: "0.02 Wi-Fi мережа"
 number:
