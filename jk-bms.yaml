@@ -239,7 +239,7 @@ switch:
     restore_mode: RESTORE_DEFAULT_ON
     on_turn_off:
       - switch.turn_off: relay_boiler
-   - {platform: gpio, pin: GPIO5, name: "3.02 Бойлер (GPIO5)", id: relay_boiler}
+  - {platform: gpio, pin: GPIO5, name: "3.02 Бойлер (GPIO5)", id: relay_boiler}
   - {platform: template, name: "4.01 ТЕНи: Автоматика", id: relay_auto, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
   - {platform: gpio, pin: GPIO2, name: "4.02 ТЕН 1 (GPIO2)", id: relay1}
   - {platform: gpio, pin: GPIO3, name: "4.03 ТЕН 2 (GPIO3)", id: relay2}
