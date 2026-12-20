@@ -33,6 +33,7 @@ globals:
   - {id: pre_up_v, type: float, restore_value: no, initial_value: "0"}
   - {id: v_target_up, type: float, restore_value: no, initial_value: "0"}
   - {id: wait_for_fresh_v, type: bool, restore_value: no, initial_value: "false"}
+  - {id: car_plugged, type: bool, restore_value: no, initial_value: "false"}
 text_sensor:
   - {platform: template, name: "1.01 Авто: Статус команди", id: evse_cmd_status, update_interval: never}
 number:
@@ -97,12 +98,17 @@ script:
                 } else cur += c;
               }
               if (v >= 100 && v <= 280) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
+              if (st >= 0) {
+                bool plugged = ((st & 16) != 0);
+                id(car_plugged) = plugged;
+                id(evse_plugged_sensor).publish_state(plugged);
+              }
               if (meas_a >= 0 && (millis() - id(last_cmd_ms) > 8000)) {
                 int real_a = (meas_a > 2.0) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5)) : 0;
                 id(evse_real_amps).publish_state(real_a);
                 if (real_a != id(current_evse_amps)) {
                   id(current_evse_amps) = real_a;
-                  char sb[48]; snprintf(sb, sizeof(sb), "Синхр: %d А (факт %.1f А)", real_a, meas_a);
+                  char sb[56]; snprintf(sb, sizeof(sb), "Синхр: %d А (факт %.1f А, авто %s)", real_a, meas_a, id(car_plugged) ? "ВКЛ" : "НІ");
                   id(evse_cmd_status).publish_state(std::string(sb));
                 }
               }
@@ -160,9 +166,11 @@ interval:
             } else id(ten_up_ticks) = 0;
           }
           if (!id(evse_auto_mode).state) return;
+          int cur_a = id(current_evse_amps);
+          if (!id(car_plugged) && cur_a == 0) { id(up_tick_counter) = 0; return; }
           float gv = id(evse_grid_voltage).state, min_gv = id(cfg_min_grid_v).state, dis_l = id(cfg_discharge_limit).state, chg_l = id(cfg_charge_limit).state;
           float min_s = id(cfg_min_soc).state, n_lim = id(cfg_night_blackout_limit).state;
-          int max_a = id(cfg_max_amps).state, h1 = id(cfg_start_hour).state, h2 = id(cfg_stop_hour).state, n_a = id(cfg_night_amps).state, cur_a = id(current_evse_amps);
+          int max_a = id(cfg_max_amps).state, h1 = id(cfg_start_hour).state, h2 = id(cfg_stop_hour).state, n_a = id(cfg_night_amps).state;
           auto now = id(sntp_time).now();
           bool day = !now.is_valid() || ((h1 <= h2) ? (now.hour >= h1 && now.hour < h2) : (now.hour >= h1 || now.hour < h2));
           auto send_a = [&](int a, const char* tag) {
@@ -218,6 +226,7 @@ button:
   - {platform: template, name: "1.08 Авто: Заряд 6 А (Вручну)", on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А"}}, {lambda: 'id(current_evse_amps) = 6; id(evse_real_amps).publish_state(6);'}]}
   - {platform: template, name: "1.09 Авто: Зупинити зарядку (Вручну)", on_press: [{script.execute: {id: stop_at_16a, reason: "Вручну"}}]}
 binary_sensor:
+  - {platform: template, name: "1.00 Авто: Пістолет підключено", id: evse_plugged_sensor}
   - {platform: jk_bms_ble, jk_bms_ble_id: bms0, online_status: {name: "2.01 АКБ: Зв'язок з BMS"}, charging: {name: "2.14 АКБ: Заряд активний"}, discharging: {name: "2.15 АКБ: Розряд активний"}, balancing: {name: "2.16 АКБ: Балансування активне"}}
 switch:
   - platform: template
