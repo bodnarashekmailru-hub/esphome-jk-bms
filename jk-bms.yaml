@@ -55,14 +55,36 @@ script:
     parameters: {cmd: std::string, label: std::string}
     then:
       - lambda: |-
-          id(last_cmd_ms) = millis(); WiFiClient c; c.setTimeout(3000);
-          if (c.connect("192.168.0.114", 80)) {
-            c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
-            delay(150); while (c.available()) c.read();
-            size_t len = cmd.length(); uint8_t h[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78}; c.write(h, 6);
-            for (size_t i = 0; i < len; i++) { uint8_t m = cmd[i] ^ h[2 + (i % 4)]; c.write(&m, 1); }
-            delay(100); c.stop(); id(evse_cmd_status).publish_state("ОК: " + label);
-          } else id(evse_cmd_status).publish_state("Помилка зв'язку з 192.168.0.114");
+          id(last_cmd_ms) = millis();
+          bool sent = false;
+          for (int attempt = 0; attempt < 2 && !sent; attempt++) {
+            WiFiClient c; c.setTimeout(2500);
+            if (c.connect("192.168.0.114", 80)) {
+              c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
+              uint32_t t0 = millis();
+              while (millis() - t0 < 600 && !c.available()) delay(15);
+              delay(60);
+              while (c.available()) c.read();
+              size_t len = cmd.length();
+              uint8_t h[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
+              c.write(h, 6);
+              for (size_t i = 0; i < len; i++) {
+                uint8_t m = cmd[i] ^ h[2 + (i % 4)];
+                c.write(&m, 1);
+              }
+              c.flush();
+              t0 = millis();
+              while (millis() - t0 < 500 && !c.available()) delay(15);
+              delay(50);
+              while (c.available()) c.read();
+              c.stop();
+              sent = true;
+            } else {
+              delay(200);
+            }
+          }
+          if (sent) id(evse_cmd_status).publish_state("ОК: " + label);
+          else id(evse_cmd_status).publish_state("Помилка зв'язку з 192.168.0.114");
   - id: sync_evse_cloud
     then:
       - lambda: |-
@@ -77,7 +99,7 @@ script:
           c.write(h, 8);
           std::string raw = "";
           uint32_t t0 = millis();
-          while (millis() - t0 < 1400) {
+          while (millis() - t0 < 750) {
             while (c.available()) {
               char ch = (char)c.read();
               if ((ch >= '0' && ch <= '9') || ch == ' ' || ch == '\n' || ch == '\r' || ch == '.') raw += ch;
@@ -90,11 +112,7 @@ script:
           size_t pos = raw.find("8000");
           if (pos == std::string::npos) pos = raw.find("7000");
           if (pos == std::string::npos) pos = raw.find("3500");
-          if (pos == std::string::npos) {
-            char err[48]; snprintf(err, sizeof(err), "WS: без якоря (%d байт)", (int)raw.length());
-            id(evse_cmd_status).publish_state(std::string(err));
-            return;
-          }
+          if (pos == std::string::npos) return;
           int vals[6] = {-1, -1, -1, -1, -1, -1}, idx = 0;
           std::string cur = "";
           for (size_t i = pos; i < raw.length() && idx < 6; i++) {
@@ -109,7 +127,7 @@ script:
             bool plugged = (st == 1 || st == 2 || st == 4 || st == 22 || (st & 16) != 0);
             id(car_plugged) = plugged;
             id(evse_plugged_sensor).publish_state(plugged);
-            if (millis() - id(last_cmd_ms) > 8000) {
+            if (millis() - id(last_cmd_ms) > 15000) {
               int real_a = (st == 2 && meas_a > 1.5f) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5f)) : 0;
               id(evse_real_amps).publish_state(real_a);
               if (real_a != id(current_evse_amps)) {
