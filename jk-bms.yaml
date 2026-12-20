@@ -81,7 +81,7 @@ script:
             if (n > 15) {
               std::string raw = "";
               for (int i = 2; i < n; i++) { char c = rx[i]; if ((c >= '0' && c <= '9') || c == '\n' || c == '.') raw += c; }
-              int line = 0, anc = -1, set_a = -1, st = -1; float v = -1; std::string cur = "";
+              int line = 0, anc = -1, set_a = -1, st = -1; float v = -1, meas_a = -1; std::string cur = "";
               for (char c : raw) {
                 if (c == '\n') {
                   if (!cur.empty()) {
@@ -89,6 +89,7 @@ script:
                     if (anc >= 0) {
                       if (line == anc + 1) set_a = atoi(cur.c_str());
                       if (line == anc + 2) st = atoi(cur.c_str());
+                      if (line == anc + 3) meas_a = atof(cur.c_str());
                       if (line == anc + 5) v = atof(cur.c_str());
                     }
                   }
@@ -96,12 +97,12 @@ script:
                 } else cur += c;
               }
               if (v >= 100 && v <= 280) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
-              if (set_a >= 6 && set_a <= 32 && st >= 0 && (millis() - id(last_cmd_ms) > 30000)) {
-                int real_a = (st != 2 && st != 18) ? 0 : ((set_a >= 6 && set_a <= 32) ? set_a : id(current_evse_amps));
+              if (meas_a >= 0 && (millis() - id(last_cmd_ms) > 30000)) {
+                int real_a = (meas_a > 2.0) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5)) : 0;
                 id(evse_real_amps).publish_state(real_a);
                 if (real_a != id(current_evse_amps)) {
                   id(current_evse_amps) = real_a;
-                  char sb[40]; snprintf(sb, sizeof(sb), "Синхр: %d А (статус %d)", real_a, st);
+                  char sb[48]; snprintf(sb, sizeof(sb), "Синхр: %d А (факт %.1f А)", real_a, meas_a);
                   id(evse_cmd_status).publish_state(std::string(sb));
                 }
               }
@@ -238,14 +239,13 @@ switch:
     restore_mode: RESTORE_DEFAULT_ON
     on_turn_off:
       - switch.turn_off: relay_boiler
-  - {platform: gpio, pin: GPIO5, name: "3.02 Бойлер (GPIO5)", id: relay_boiler}
+  - {platform: gpio, pin: {number: GPIO5, inverted: true}, name: "3.02 Бойлер (GPIO5)", id: relay_boiler}
   - {platform: template, name: "4.01 ТЕНи: Автоматика", id: relay_auto, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
-  - {platform: gpio, pin: GPIO2, name: "4.02 ТЕН 1 (GPIO2)", id: relay1}
-  - {platform: gpio, pin: GPIO3, name: "4.03 ТЕН 2 (GPIO3)", id: relay2}
-  - {platform: gpio, pin: GPIO4, name: "4.04 ТЕН 3 (GPIO4)", id: relay3}
+  - {platform: gpio, pin: {number: GPIO2, inverted: true}, name: "4.02 ТЕН 1 (GPIO2)", id: relay1}
+  - {platform: gpio, pin: {number: GPIO3, inverted: true}, name: "4.03 ТЕН 2 (GPIO3)", id: relay2}
+  - {platform: gpio, pin: {number: GPIO4, inverted: true}, name: "4.04 ТЕН 3 (GPIO4)", id: relay3}
 sensor:
   - {platform: template, name: "1.02 Авто: Струм станції (факт)", id: evse_real_amps, unit_of_measurement: "А", accuracy_decimals: 0}
   - {platform: template, name: "1.03 Авто: Напруга мережі", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0}
   - {platform: template, name: "2.07 АКБ: Номер мін. комірки", id: min_cell_num, accuracy_decimals: 0}
   - {platform: template, name: "2.09 АКБ: Номер макс. комірки", id: max_cell_num, accuracy_decimals: 0}
-  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "2.02 АКБ: Заряд батареї", id: bms_soc}, total_voltage: {name: "2.03 АКБ: Загальна напруга", id: bms_volt}, current: {name: "2.04 АКБ: Струм", id: bms_current}, power: {name: "2.05 АКБ: Потужність"}, min_cell_voltage: {name: "2.06 АКБ: Мін. напруга комірки"}, max_cell_voltage: {name: "2.08 АКБ: Макс. напруга комірки"}, delta_cell_voltage: {name: "2.10 АКБ: Різниця комірок"}, temperature_sensor_1: {name: "2.11 АКБ: Температура 1"}, temperature_sensor_2: {name: "2.12 АКБ: Температура 2"}, power_tube_temperature: {name: "2.13 АКБ: Температура ключів"}, cell_voltage_1: {id: c1, internal: true}, cell_voltage_2: {id: c2, internal: true}, cell_voltage_3: {id: c3, internal: true}, cell_voltage_4: {id: c4, internal: true}, cell_voltage_5: {id: c5, internal: true}, cell_voltage_6: {id: c6, internal: true}, cell_voltage_7: {id: c7, internal: true}, cell_voltage_8: {id: c8, internal: true}, cell_voltage_9: {id: c9, internal: true}, cell_voltage_10: {id: c10, internal: true}, cell_voltage_11: {id: c11, internal: true}, cell_voltage_12: {id: c12, internal: true}, cell_voltage_13: {id: c13, internal: true}, cell_voltage_14: {id: c14, internal: true}, cell_voltage_15: {id: c15, internal: true}, cell_voltage_16: {id: c16, internal: true}}
