@@ -121,23 +121,6 @@ script:
               }
             }
           }
-              if (v >= 100 && v <= 280) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
-              if (st >= 0) {
-                bool plugged = (st == 1 || st == 2 || st == 4 || st == 22 || (st & 16) != 0);
-                id(car_plugged) = plugged;
-                id(evse_plugged_sensor).publish_state(plugged);
-              }
-              if (meas_a >= 0 && (millis() - id(last_cmd_ms) > 8000)) {
-                int real_a = (meas_a > 1.5f) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5f)) : 0;
-                id(evse_real_amps).publish_state(real_a);
-                if (real_a != id(current_evse_amps)) {
-                  id(current_evse_amps) = real_a;
-                  char sb[56]; snprintf(sb, sizeof(sb), "Синхр: %d А (факт %.1f А, авто %s)", real_a, meas_a, id(car_plugged) ? "ВКЛ" : "НІ");
-                  id(evse_cmd_status).publish_state(std::string(sb));
-                }
-              }
-            }
-          }
   - id: stop_at_16a
     parameters: {reason: std::string}
     then:
