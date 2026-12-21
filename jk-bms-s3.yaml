@@ -2,22 +2,37 @@ esphome:
   name: jk-bms-monitor
   libraries: [WiFi]
   includes: [<WiFi.h>, history_web.h]
+  platformio_options:
+    board_build.flash_mode: qio
+    board_build.f_flash: 80000000L
+    board_upload.flash_size: 4MB
   on_boot:
-    priority: 600
+    priority: 250
     then:
       - lambda: |-
-          id(hist_buf) = (HistPoint*) ps_malloc(1440 * sizeof(HistPoint));
-          if (id(hist_buf) != nullptr) memset(id(hist_buf), 0, 1440 * sizeof(HistPoint));
-          esphome::web_server_base::global_web_server_base->add_handler(new HistoryWebHandler());
+          hist_buf = (HistPoint*) ps_malloc(1440 * sizeof(HistPoint));
+          if (hist_buf == nullptr) {
+            hist_buf = (HistPoint*) malloc(720 * sizeof(HistPoint));
+            hist_cap = (hist_buf != nullptr) ? 720 : 0;
+          } else {
+            hist_cap = 1440;
+          }
+          if (hist_buf != nullptr) memset(hist_buf, 0, hist_cap * sizeof(HistPoint));
+          if (esphome::web_server_base::global_web_server_base != nullptr) {
+            esphome::web_server_base::global_web_server_base->add_handler(new HistoryWebHandler());
+          }
+
 esp32:
   board: esp32-s3-devkitc-1
   variant: esp32s3
+  flash_size: 4MB
   framework:
     type: arduino
 
 psram:
   mode: quad
   speed: 80MHz
+
 
 wifi:
   power_save_mode: none
