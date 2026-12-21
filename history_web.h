@@ -18,13 +18,13 @@ static int hist_cap = 1440;
 class HistoryWebHandler : public AsyncWebHandler {
  public:
   bool canHandle(AsyncWebServerRequest *request) const override {
-    char buf[32];
+    char buf[esphome::URL_BUF_SIZE];
     auto u = request->url_to(buf);
     return u == "/history" || u == "/history.json";
   }
 
   void handleRequest(AsyncWebServerRequest *request) override {
-    char buf[32];
+    char buf[esphome::URL_BUF_SIZE];
     if (request->url_to(buf) == "/history.json") {
       AsyncResponseStream *response = request->beginResponseStream("application/json");
       response->print("[");
