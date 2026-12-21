@@ -1,3 +1,224 @@
+esphome:
+  name: jk-bms-monitor
+  libraries: [WiFi]
+  includes: [<WiFi.h>, history_web.h]
+  platformio_options:
+    board_build.flash_mode: qio
+    board_build.f_flash: 80000000L
+    board_upload.flash_size: 4MB
+  on_boot:
+    priority: 250
+    then:
+      - lambda: |-
+          hist_buf = (HistPoint*) ps_malloc(1440 * sizeof(HistPoint));
+          if (hist_buf == nullptr) {
+            hist_buf = (HistPoint*) malloc(720 * sizeof(HistPoint));
+            hist_cap = (hist_buf != nullptr) ? 720 : 0;
+          } else {
+            hist_cap = 1440;
+          }
+          if (hist_buf != nullptr) memset(hist_buf, 0, hist_cap * sizeof(HistPoint));
+          if (esphome::web_server_base::global_web_server_base != nullptr) {
+            esphome::web_server_base::global_web_server_base->add_handler(new HistoryWebHandler());
+          }
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 4MB
+  framework:
+    type: arduino
+
+psram:
+  mode: quad
+  speed: 80MHz
+
+wifi:
+  power_save_mode: none
+  networks:
+    - {ssid: "TP-Link_9FEF", password: "01585346"}
+  ap: {ssid: "JK-BMS-Setup"}
+
+captive_portal:
+
+web_server:
+  port: 80
+  local: true
+
+ota:
+  - platform: esphome
+
+logger:
+  level: WARN
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Kyiv
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: false
+
+ble_client:
+  - mac_address: "A4:C1:38:12:49:A0"
+    id: client0
+
+external_components:
+  - source:
+      type: local
+      path: components
+
+jk_bms_ble:
+  - ble_client_id: client0
+    id: bms0
+    protocol_version: jk02_32s
+    throttle: 2s
+
+globals:
+  - {id: current_evse_amps, type: int, restore_value: no, initial_value: "0"}
+  - {id: evse_last_status, type: int, restore_value: no, initial_value: "-1"}
+  - {id: up_tick_counter, type: int, restore_value: no, initial_value: "0"}
+  - {id: ten_up_ticks, type: int, restore_value: no, initial_value: "0"}
+  - {id: boiler_up_ticks, type: int, restore_value: no, initial_value: "0"}
+  - {id: last_cmd_ms, type: uint32_t, restore_value: no, initial_value: "0"}
+  - {id: last_drop_ms, type: uint32_t, restore_value: no, initial_value: "0"}
+  - {id: last_shed_ms, type: uint32_t, restore_value: no, initial_value: "0"}
+  - {id: shed_curr_before, type: float, restore_value: no, initial_value: "0"}
+  - {id: shed_pending_check, type: bool, restore_value: no, initial_value: "false"}
+  - {id: pre_up_v, type: float, restore_value: no, initial_value: "0"}
+  - {id: v_target_up, type: float, restore_value: no, initial_value: "0"}
+  - {id: wait_for_fresh_v, type: bool, restore_value: no, initial_value: "false"}
+  - {id: car_plugged, type: bool, restore_value: no, initial_value: "false"}
+  - {id: hist_idx, type: int, restore_value: no, initial_value: "0"}
+  - {id: hist_count, type: int, restore_value: no, initial_value: "0"}
+
+text_sensor:
+  - platform: template
+    name: "0.01 Графіки за 24 години"
+    id: history_link
+    update_interval: 60s
+    lambda: |-
+      return std::string("http://") + WiFi.localIP().toString().c_str() + "/history";
+  - platform: template
+    name: "1.01 Авто: Статус команди"
+    id: evse_cmd_status
+    update_interval: never
+
+number:
+  - {platform: template, name: "1.10 Налашт: Макс. струм день (А)", id: cfg_max_amps, min_value: 6, max_value: 32, step: 2, initial_value: 32, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.11 Налашт: Ліміт розряду день (А)", id: cfg_discharge_limit, min_value: -40, max_value: 0, step: 1, initial_value: -5, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.12 Налашт: Поріг заряду для росту (А)", id: cfg_charge_limit, min_value: 1, max_value: 25, step: 1, initial_value: 10, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.13 Налашт: Мін. заряд АКБ день (%)", id: cfg_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 40, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.14 Налашт: Година старту дня (0-23)", id: cfg_start_hour, min_value: 0, max_value: 23, step: 1, initial_value: 7, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.15 Налашт: Година кінця дня (0-23)", id: cfg_stop_hour, min_value: 0, max_value: 23, step: 1, initial_value: 23, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.16 Налашт: Струм ніч мережа (А)", id: cfg_night_amps, min_value: 6, max_value: 32, step: 2, initial_value: 16, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.17 Налашт: Стоп ніч при розряді (А)", id: cfg_night_blackout_limit, min_value: -50, max_value: -5, step: 1, initial_value: -15, optimistic: true, restore_value: true}
+  - {platform: template, name: "1.18 Налашт: Мін. напруга мережі (В)", id: cfg_min_grid_v, min_value: 170, max_value: 220, step: 1, initial_value: 195, optimistic: true, restore_value: true}
+  - {platform: template, name: "3.03 Бойлер: Поріг вмикання (+А)", id: boiler_on_amps, min_value: 10, max_value: 80, step: 1, initial_value: 40, optimistic: true, restore_value: true}
+  - {platform: template, name: "3.04 Бойлер: Мін. заряд АКБ (%)", id: boiler_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 60, optimistic: true, restore_value: true}
+  - {platform: template, name: "4.05 ТЕН: Поріг вмикання (+А)", id: ten_on_amps, min_value: 5, max_value: 80, step: 1, initial_value: 33, optimistic: true, restore_value: true}
+  - {platform: template, name: "4.06 ТЕН: Поріг вимкнення (-А)", id: ten_off_amps, min_value: -30, max_value: 0, step: 1, initial_value: -3, optimistic: true, restore_value: true}
+  - {platform: template, name: "4.07 ТЕН: Мін. заряд АКБ (%)", id: ten_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 75, optimistic: true, restore_value: true}
+  - {platform: template, name: "4.08 ТЕН: Затримка вмикання (сек)", id: ten_delay_s, min_value: 3, max_value: 60, step: 1, initial_value: 15, optimistic: true, restore_value: true}
+
+script:
+  - id: send_evse_cmd
+    parameters:
+      cmd: std::string
+      label: std::string
+      force: bool
+    then:
+      - lambda: |-
+          if (!force && !id(car_plugged) && cmd.rfind("start", 0) == 0) {
+            id(evse_cmd_status).publish_state("Блок: пістолет не підключено (" + label + ")");
+            return;
+          }
+          id(last_cmd_ms) = millis();
+          bool sent = false;
+          for (int attempt = 0; attempt < 2 && !sent; attempt++) {
+            WiFiClient c; c.setTimeout(2500);
+            if (c.connect("192.168.0.114", 80)) {
+              c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
+              uint32_t t0 = millis();
+              while (millis() - t0 < 600 && !c.available()) delay(15);
+              delay(60);
+              while (c.available()) c.read();
+              size_t len = cmd.length();
+              uint8_t h[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
+              c.write(h, 6);
+              for (size_t i = 0; i < len; i++) {
+                uint8_t m = cmd[i] ^ h[2 + (i % 4)];
+                c.write(&m, 1);
+              }
+              c.flush();
+              t0 = millis();
+              while (millis() - t0 < 500 && !c.available()) delay(15);
+              delay(50);
+              while (c.available()) c.read();
+              c.stop();
+              sent = true;
+            } else {
+              delay(200);
+            }
+          }
+          if (sent) id(evse_cmd_status).publish_state("ОК: " + label);
+          else id(evse_cmd_status).publish_state("Помилка зв'язку з 192.168.0.114");
+
+  - id: sync_evse_cloud
+    then:
+      - lambda: |-
+          WiFiClient c; c.setTimeout(2500);
+          if (!c.connect("192.168.0.114", 80)) {
+            id(evse_cmd_status).publish_state("Немає з'єднання з 192.168.0.114");
+            return;
+          }
+          c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
+          delay(200); while (c.available()) c.read();
+          uint8_t h[8] = {0x81, 0x82, 0x12, 0x34, 0x56, 0x78, (uint8_t)('O'^0x12), (uint8_t)('K'^0x34)};
+          c.write(h, 8);
+          std::string raw = "";
+          uint32_t t0 = millis();
+          while (millis() - t0 < 750) {
+            while (c.available()) {
+              char ch = (char)c.read();
+              if ((ch >= '0' && ch <= '9') || ch == ' ' || ch == '\n' || ch == '\r' || ch == '.') raw += ch;
+              else raw += ' ';
+            }
+            if (raw.find("8000") != std::string::npos && raw.length() > 120) break;
+            delay(25);
+          }
+          c.stop();
+          size_t pos = raw.find("8000");
+          if (pos == std::string::npos) pos = raw.find("7000");
+          if (pos == std::string::npos) pos = raw.find("3500");
+          if (pos == std::string::npos) return;
+          int vals[6] = {-1, -1, -1, -1, -1, -1}, idx = 0;
+          std::string cur = "";
+          for (size_t i = pos; i < raw.length() && idx < 6; i++) {
+            char ch = raw[i];
+            if (ch >= '0' && ch <= '9') cur += ch;
+            else if (!cur.empty()) { vals[idx++] = atoi(cur.c_str()); cur = ""; }
+          }
+          if (idx >= 6) {
+            int set_a = vals[2], st = vals[3];
+            float meas_a = vals[4] / 10.0f, v = vals[5];
+            id(evse_last_status) = st;
+            if (v >= 100 && v <= 280) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
+            bool plugged = (st == 1 || st == 2 || st == 4 || st == 22 || (st & 16) != 0);
+            id(car_plugged) = plugged;
+            id(evse_plugged_sensor).publish_state(plugged);
+            if (millis() - id(last_cmd_ms) > 15000) {
+              int real_a = (st == 2 && meas_a > 1.5f) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5f)) : 0;
+              id(evse_real_amps).publish_state(real_a);
+              if (real_a != id(current_evse_amps)) {
+                id(current_evse_amps) = real_a;
+                char sb[64]; snprintf(sb, sizeof(sb), "Синхр: %d А (ст.%d, факт %.1f А)", real_a, st, meas_a);
+                id(evse_cmd_status).publish_state(std::string(sb));
+              }
+            }
+          }
+
   - id: stop_at_16a
     parameters:
       reason: std::string
@@ -24,7 +245,6 @@
           cmd: "stop"
           label: !lambda 'return "Заборона 22 (" + reason + ")";'
           force: true
-
 interval:
   - interval: 20s
     then:
