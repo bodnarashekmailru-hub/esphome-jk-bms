@@ -17,12 +17,15 @@ static int hist_cap = 1440;
 
 class HistoryWebHandler : public AsyncWebHandler {
  public:
-  bool canHandle(AsyncWebServerRequest *request) override {
-    return request->url() == "/history" || request->url() == "/history.json";
+  bool canHandle(AsyncWebServerRequest *request) const override {
+    char buf[32];
+    auto u = request->url_to(buf);
+    return u == "/history" || u == "/history.json";
   }
 
   void handleRequest(AsyncWebServerRequest *request) override {
-    if (request->url() == "/history.json") {
+    char buf[32];
+    if (request->url_to(buf) == "/history.json") {
       AsyncResponseStream *response = request->beginResponseStream("application/json");
       response->print("[");
       if (hist_buf != nullptr && hist_cap > 0) {
