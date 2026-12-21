@@ -96,9 +96,11 @@ text_sensor:
   - platform: template
     name: "0.01 Графіки за 24 години"
     id: history_link
-    update_interval: 60s
+    update_interval: 15s
     lambda: |-
-      return std::string("http://") + WiFi.localIP().toString().c_str() + "/history";
+      std::string ip = WiFi.localIP().toString().c_str();
+      if (ip == "0.0.0.0" || ip.empty()) return std::string("http://jk-bms-monitor.local");
+      return std::string("http://") + ip + "/history";
   - platform: template
     name: "1.01 Авто: Статус команди"
     id: evse_cmd_status
@@ -168,16 +170,23 @@ script:
     then:
       - lambda: |-
           WiFiClient c; c.setTimeout(2500);
-          if (!c.connect("192.168.0.114", 80)) {
+          bool connected = false;
+          for (int attempt = 0; attempt < 2 && !connected; attempt++) {
+            if (c.connect("192.168.0.114", 80)) connected = true;
+            else delay(200);
+          }
+          if (!connected) {
             id(evse_cmd_status).publish_state("Немає з'єднання з 192.168.0.114");
             return;
           }
           c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
-          delay(200); while (c.available()) c.read();
+          uint32_t t0 = millis();
+          while (millis() - t0 < 600 && !c.available()) delay(15);
+          delay(60); while (c.available()) c.read();
           uint8_t h[8] = {0x81, 0x82, 0x12, 0x34, 0x56, 0x78, (uint8_t)('O'^0x12), (uint8_t)('K'^0x34)};
           c.write(h, 8);
           std::string raw = "";
-          uint32_t t0 = millis();
+          t0 = millis();
           while (millis() - t0 < 750) {
             while (c.available()) {
               char ch = (char)c.read();
@@ -192,16 +201,19 @@ script:
           if (pos == std::string::npos) pos = raw.find("7000");
           if (pos == std::string::npos) pos = raw.find("3500");
           if (pos == std::string::npos) return;
-          int vals[6] = {-1, -1, -1, -1, -1, -1}, idx = 0;
+          int vals[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, idx = 0;
           std::string cur = "";
-          for (size_t i = pos; i < raw.length() && idx < 6; i++) {
+          for (size_t i = pos; i < raw.length() && idx < 10; i++) {
             char ch = raw[i];
             if (ch >= '0' && ch <= '9') cur += ch;
             else if (!cur.empty()) { vals[idx++] = atoi(cur.c_str()); cur = ""; }
           }
           if (idx >= 6) {
             int set_a = vals[2], st = vals[3];
-            float meas_a = vals[4] / 10.0f, v = vals[5];
+            float meas_a = vals[4] / 10.0f;
+            float v = vals[5];
+            // Якщо в пакеті ElectroS поточна напруга йде в vals[6] (або після базової напруги):
+            if (idx >= 7 && vals[6] >= 120 && vals[6] <= 265) v = vals[6];
             id(evse_last_status) = st;
             if (v >= 100 && v <= 280) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
             bool plugged = (st == 1 || st == 2 || st == 4 || st == 22 || (st & 16) != 0);
@@ -210,11 +222,9 @@ script:
             if (millis() - id(last_cmd_ms) > 15000) {
               int real_a = (st == 2 && meas_a > 1.5f) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5f)) : 0;
               id(evse_real_amps).publish_state(real_a);
-              if (real_a != id(current_evse_amps)) {
-                id(current_evse_amps) = real_a;
-                char sb[64]; snprintf(sb, sizeof(sb), "Синхр: %d А (ст.%d, факт %.1f А)", real_a, st, meas_a);
-                id(evse_cmd_status).publish_state(std::string(sb));
-              }
+              if (real_a != id(current_evse_amps)) id(current_evse_amps) = real_a;
+              char sb[80]; snprintf(sb, sizeof(sb), "Синхр: %d А | V:%d/%d/%d (ст.%d)", real_a, vals[5], vals[6], vals[7], st);
+              id(evse_cmd_status).publish_state(std::string(sb));
             }
           }
 
