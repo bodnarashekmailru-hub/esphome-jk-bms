@@ -5,7 +5,6 @@ esphome:
   platformio_options:
     board_build.flash_mode: qio
     board_build.f_flash: 80000000L
-    board_upload.flash_size: 4MB
   on_boot:
     priority: 250
     then:
