@@ -11,7 +11,7 @@ jobs:
       - name: Install ESPHome
         run: pip install esphome
       - name: Compile firmware
-run: esphome compile jk-bms-s3.yaml
+        run: esphome compile jk-bms-s3.yaml
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
