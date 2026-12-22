@@ -168,39 +168,39 @@ script:
   - id: sync_evse_cloud
     then:
       - lambda: |-
-          WiFiClient c; c.setTimeout(1200);
-          bool connected = false;
-          for (int attempt = 0; attempt < 2 && !connected; attempt++) {
-            if (c.connect("192.168.0.114", 80)) connected = true;
-            else delay(150);
-          }
-          if (!connected) {
+          WiFiClient c;
+          c.setTimeout(400);
+          if (!c.connect("192.168.0.114", 80, 400)) {
             id(evse_cmd_status).publish_state("Немає з'єднання з 192.168.0.114");
             return;
           }
           c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
           uint32_t t0 = millis();
-          while (millis() - t0 < 500 && !c.available()) delay(15);
-          delay(50); while (c.available()) c.read();
+          while (millis() - t0 < 350 && !c.available()) delay(10);
+          delay(30); while (c.available()) c.read();
           uint8_t h[8] = {0x81, 0x82, 0x12, 0x34, 0x56, 0x78, (uint8_t)('O'^0x12), (uint8_t)('K'^0x34)};
           c.write(h, 8);
           std::string raw = "";
           t0 = millis();
-          while (millis() - t0 < 650) {
+          while (millis() - t0 < 450) {
             while (c.available()) {
               char ch = (char)c.read();
               if ((ch >= '0' && ch <= '9') || ch == ' ' || ch == '\n' || ch == '\r' || ch == '.') raw += ch;
               else raw += ' ';
             }
             if (raw.find("8000") != std::string::npos && raw.length() > 120) break;
-            delay(20);
+            delay(15);
           }
           c.stop();
           size_t pos = raw.find("8000");
           if (pos == std::string::npos) pos = raw.find("7000");
           if (pos == std::string::npos) pos = raw.find("3500");
-          if (pos == std::string::npos) return;
-                    int vals[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, idx = 0;
+          if (pos == std::string::npos) {
+            std::string short_raw = raw.substr(0, 45);
+            id(evse_cmd_status).publish_state("Пакет без 8000: [" + short_raw + "]");
+            return;
+          }
+          int vals[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1}, idx = 0;
           std::string cur = "";
           for (size_t i = pos; i < raw.length() && idx < 10; i++) {
             char ch = raw[i];
@@ -213,21 +213,34 @@ script:
             float v = (vals[5] >= 150 && vals[5] <= 265) ? vals[5] : ((idx >= 7 && vals[6] >= 150 && vals[6] <= 265) ? vals[6] : 0);
             id(evse_last_status) = st;
             if (v >= 150 && v <= 265) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
+
             bool plugged = (st == 1 || st == 2 || st == 4 || st == 22 || (st & 16) != 0);
-            if (!plugged) { id(car_full_lock) = false; id(current_evse_amps) = 0; }
+            if (!plugged) {
+              id(car_full_lock) = false;
+              id(current_evse_amps) = 0;
+            }
             id(car_plugged) = plugged;
             id(evse_plugged_sensor).publish_state(plugged);
+
             float shown_a = (st == 2 && meas_a > 0.3f) ? meas_a : 0.0f;
             id(evse_real_amps).publish_state(shown_a);
+
             if (millis() - id(last_cmd_ms) > 12000) {
               int active_set_a = (st == 2 && meas_a > 1.5f) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5f)) : 0;
               if (active_set_a != id(current_evse_amps)) id(current_evse_amps) = active_set_a;
-              char sb[80];
-              if (!plugged) snprintf(sb, sizeof(sb), "Пістолет відключено");
-              else if (st == 22 || (st & 16) != 0) snprintf(sb, sizeof(sb), "Заборона 22 (розблоковано)");
-              else if (st == 2 && meas_a > 1.5f) snprintf(sb, sizeof(sb), "Заряд: %.1f А (ліміт %d А)", meas_a, set_a);
-              else if (st == 1 || st == 4) snprintf(sb, sizeof(sb), "Підключено, пауза (ліміт %d А)", set_a);
-              else snprintf(sb, sizeof(sb), "Статус %d (%.1f А)", st, meas_a);
+
+              char sb[90];
+              if (!plugged) {
+                snprintf(sb, sizeof(sb), "Відкл | v:%d/%d/%d/%d/%d", vals[2], vals[3], vals[4], vals[5], vals[6]);
+              } else if (st == 22 || (st & 16) != 0) {
+                snprintf(sb, sizeof(sb), "Заборона 22 (розблоковано)");
+              } else if (st == 2 && meas_a > 1.5f) {
+                snprintf(sb, sizeof(sb), "Заряд: %.1f А (ліміт %d А)", meas_a, set_a);
+              } else if (st == 1 || st == 4) {
+                snprintf(sb, sizeof(sb), "Підключено, пауза (ліміт %d А)", set_a);
+              } else {
+                snprintf(sb, sizeof(sb), "Статус %d (%.1f А)", st, meas_a);
+              }
               id(evse_cmd_status).publish_state(std::string(sb));
             }
           }
