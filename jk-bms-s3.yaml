@@ -169,27 +169,28 @@ script:
     then:
       - lambda: |-
           WiFiClient c;
-          c.setTimeout(400);
-          if (!c.connect("192.168.0.114", 80, 400)) {
+          c.setTimeout(800);
+          if (!c.connect("192.168.0.114", 80, 500)) {
             id(evse_cmd_status).publish_state("Немає з'єднання з 192.168.0.114");
             return;
           }
           c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
           uint32_t t0 = millis();
-          while (millis() - t0 < 350 && !c.available()) delay(10);
-          delay(30); while (c.available()) c.read();
+          while (millis() - t0 < 700 && !c.available()) delay(15);
+          delay(60); while (c.available()) c.read();
           uint8_t h[8] = {0x81, 0x82, 0x12, 0x34, 0x56, 0x78, (uint8_t)('O'^0x12), (uint8_t)('K'^0x34)};
           c.write(h, 8);
+          c.flush();
           std::string raw = "";
           t0 = millis();
-          while (millis() - t0 < 450) {
+          while (millis() - t0 < 850) {
             while (c.available()) {
               char ch = (char)c.read();
               if ((ch >= '0' && ch <= '9') || ch == ' ' || ch == '\n' || ch == '\r' || ch == '.') raw += ch;
               else raw += ' ';
             }
             if (raw.find("8000") != std::string::npos && raw.length() > 120) break;
-            delay(15);
+            delay(20);
           }
           c.stop();
           size_t pos = raw.find("8000");
