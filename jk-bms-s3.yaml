@@ -1,25 +1,10 @@
 esphome:
   name: jk-bms-monitor
   libraries: [WiFi]
-  includes: [<WiFi.h>, history_web.h]
+  includes: [<WiFi.h>]
   platformio_options:
     board_build.flash_mode: qio
     board_build.f_flash: 80000000L
-  on_boot:
-    priority: 250
-    then:
-      - lambda: |-
-          hist_buf = (HistPoint*) ps_malloc(1440 * sizeof(HistPoint));
-          if (hist_buf == nullptr) {
-            hist_buf = (HistPoint*) malloc(720 * sizeof(HistPoint));
-            hist_cap = (hist_buf != nullptr) ? 720 : 0;
-          } else {
-            hist_cap = 1440;
-          }
-          if (hist_buf != nullptr) memset(hist_buf, 0, hist_cap * sizeof(HistPoint));
-          if (esphome::web_server_base::global_web_server_base != nullptr) {
-            esphome::web_server_base::global_web_server_base->add_handler(new HistoryWebHandler());
-          }
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -81,6 +66,7 @@ globals:
   - {id: ten_up_ticks, type: int, restore_value: no, initial_value: "0"}
   - {id: boiler_up_ticks, type: int, restore_value: no, initial_value: "0"}
   - {id: last_cmd_ms, type: uint32_t, restore_value: no, initial_value: "0"}
+  - {id: last_start_ms, type: uint32_t, restore_value: no, initial_value: "0"}
   - {id: last_drop_ms, type: uint32_t, restore_value: no, initial_value: "0"}
   - {id: last_shed_ms, type: uint32_t, restore_value: no, initial_value: "0"}
   - {id: shed_curr_before, type: float, restore_value: no, initial_value: "0"}
@@ -89,20 +75,11 @@ globals:
   - {id: v_target_up, type: float, restore_value: no, initial_value: "0"}
   - {id: wait_for_fresh_v, type: bool, restore_value: no, initial_value: "false"}
   - {id: car_plugged, type: bool, restore_value: no, initial_value: "false"}
-  - {id: hist_idx, type: int, restore_value: no, initial_value: "0"}
-  - {id: hist_count, type: int, restore_value: no, initial_value: "0"}
+  - {id: car_full_lock, type: bool, restore_value: no, initial_value: "false"}
 
 text_sensor:
   - platform: template
-    name: "0.01 Графіки за 24 години"
-    id: history_link
-    update_interval: 15s
-    lambda: |-
-      std::string ip = WiFi.localIP().toString().c_str();
-      if (ip == "0.0.0.0" || ip.empty()) return std::string("http://jk-bms-monitor.local");
-      return std::string("http://") + ip + "/history";
-  - platform: template
-    name: "1.01 Авто: Статус команди"
+    name: "1.01 Авто: Статус станції"
     id: evse_cmd_status
     update_interval: never
 
@@ -131,19 +108,22 @@ script:
       force: bool
     then:
       - lambda: |-
-          if (!force && !id(car_plugged) && cmd.rfind("start", 0) == 0) {
-            id(evse_cmd_status).publish_state("Блок: пістолет не підключено (" + label + ")");
+          if (!force && !id(car_plugged)) {
+            id(evse_cmd_status).publish_state("Пістолет відключено (очікування)");
             return;
           }
           id(last_cmd_ms) = millis();
+          if (cmd.rfind("start", 0) == 0) {
+            id(last_start_ms) = millis();
+          }
           bool sent = false;
           for (int attempt = 0; attempt < 2 && !sent; attempt++) {
-            WiFiClient c; c.setTimeout(2500);
+            WiFiClient c; c.setTimeout(1200);
             if (c.connect("192.168.0.114", 80)) {
               c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
               uint32_t t0 = millis();
-              while (millis() - t0 < 600 && !c.available()) delay(15);
-              delay(60);
+              while (millis() - t0 < 500 && !c.available()) delay(15);
+              delay(50);
               while (c.available()) c.read();
               size_t len = cmd.length();
               uint8_t h[6] = {0x81, (uint8_t)(0x80 | len), 0x12, 0x34, 0x56, 0x78};
@@ -154,26 +134,26 @@ script:
               }
               c.flush();
               t0 = millis();
-              while (millis() - t0 < 500 && !c.available()) delay(15);
-              delay(50);
+              while (millis() - t0 < 400 && !c.available()) delay(15);
+              delay(40);
               while (c.available()) c.read();
               c.stop();
               sent = true;
             } else {
-              delay(200);
+              delay(150);
             }
           }
-          if (sent) id(evse_cmd_status).publish_state("ОК: " + label);
-          else id(evse_cmd_status).publish_state("Помилка зв'язку з 192.168.0.114");
+          if (sent) id(evse_cmd_status).publish_state("Команда: " + label);
+          else id(evse_cmd_status).publish_state("Немає зв'язку зі станцією");
 
   - id: sync_evse_cloud
     then:
       - lambda: |-
-          WiFiClient c; c.setTimeout(2500);
+          WiFiClient c; c.setTimeout(1200);
           bool connected = false;
           for (int attempt = 0; attempt < 2 && !connected; attempt++) {
             if (c.connect("192.168.0.114", 80)) connected = true;
-            else delay(200);
+            else delay(150);
           }
           if (!connected) {
             id(evse_cmd_status).publish_state("Немає з'єднання з 192.168.0.114");
@@ -181,20 +161,20 @@ script:
           }
           c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
           uint32_t t0 = millis();
-          while (millis() - t0 < 600 && !c.available()) delay(15);
-          delay(60); while (c.available()) c.read();
+          while (millis() - t0 < 500 && !c.available()) delay(15);
+          delay(50); while (c.available()) c.read();
           uint8_t h[8] = {0x81, 0x82, 0x12, 0x34, 0x56, 0x78, (uint8_t)('O'^0x12), (uint8_t)('K'^0x34)};
           c.write(h, 8);
           std::string raw = "";
           t0 = millis();
-          while (millis() - t0 < 750) {
+          while (millis() - t0 < 650) {
             while (c.available()) {
               char ch = (char)c.read();
               if ((ch >= '0' && ch <= '9') || ch == ' ' || ch == '\n' || ch == '\r' || ch == '.') raw += ch;
               else raw += ' ';
             }
             if (raw.find("8000") != std::string::npos && raw.length() > 120) break;
-            delay(25);
+            delay(20);
           }
           c.stop();
           size_t pos = raw.find("8000");
@@ -211,28 +191,51 @@ script:
           if (idx >= 6) {
             int set_a = vals[2], st = vals[3];
             float meas_a = vals[4] / 10.0f;
-            float v = vals[5];
-            // Якщо в пакеті ElectroS поточна напруга йде в vals[6] (або після базової напруги):
-            if (idx >= 7 && vals[6] >= 120 && vals[6] <= 265) v = vals[6];
+            float v = (vals[5] >= 150 && vals[5] <= 265) ? vals[5] : ((idx >= 7 && vals[6] >= 150 && vals[6] <= 265) ? vals[6] : 0);
             id(evse_last_status) = st;
-            if (v >= 100 && v <= 280) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
+            if (v >= 150 && v <= 265) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
+
             bool plugged = (st == 1 || st == 2 || st == 4 || st == 22 || (st & 16) != 0);
+            if (!plugged) {
+              id(car_full_lock) = false;
+              id(current_evse_amps) = 0;
+            }
             id(car_plugged) = plugged;
             id(evse_plugged_sensor).publish_state(plugged);
-            if (millis() - id(last_cmd_ms) > 15000) {
-              int real_a = (st == 2 && meas_a > 1.5f) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5f)) : 0;
-              id(evse_real_amps).publish_state(real_a);
-              if (real_a != id(current_evse_amps)) id(current_evse_amps) = real_a;
-              char sb[80]; snprintf(sb, sizeof(sb), "Синхр: %d А | V:%d/%d/%d (ст.%d)", real_a, vals[5], vals[6], vals[7], st);
+
+            float shown_a = (st == 2 && meas_a > 0.3f) ? meas_a : 0.0f;
+            id(evse_real_amps).publish_state(shown_a);
+
+            if (millis() - id(last_cmd_ms) > 12000) {
+              int active_set_a = (st == 2 && meas_a > 1.5f) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5f)) : 0;
+                        if (active_set_a != id(current_evse_amps)) id(current_evse_amps) = active_set_a;
+
+              char sb[80];
+              if (!plugged) {
+                snprintf(sb, sizeof(sb), "Пістолет відключено");
+              } else if (st == 22 || (st & 16) != 0) {
+                snprintf(sb, sizeof(sb), "Заборона 22 (розблоковано)");
+              } else if (st == 2 && meas_a > 1.5f) {
+                snprintf(sb, sizeof(sb), "Заряд: %.1f А (ліміт %d А)", meas_a, set_a);
+              } else if (st == 1 || st == 4) {
+                snprintf(sb, sizeof(sb), "Підключено, пауза (ліміт %d А)", set_a);
+              } else {
+                snprintf(sb, sizeof(sb), "Статус %d (%.1f А)", st, meas_a);
+              }
               id(evse_cmd_status).publish_state(std::string(sb));
             }
           }
-
   - id: stop_at_16a
     parameters:
       reason: std::string
+      manual: bool
     then:
       - lambda: |-
+          if (!manual && !id(car_plugged)) {
+            id(current_evse_amps) = 0;
+            id(evse_real_amps).publish_state(0);
+            return;
+          }
           id(last_cmd_ms) = millis();
           id(current_evse_amps) = 0;
           id(evse_real_amps).publish_state(0);
@@ -241,43 +244,24 @@ script:
           id: send_evse_cmd
           cmd: "start\n8\n0\n"
           label: "Фіксація 16 А"
-          force: true
+          force: !lambda 'return manual;'
       - delay: 1s
       - script.execute:
           id: send_evse_cmd
           cmd: "stop"
           label: "Пауза"
-          force: true
+          force: !lambda 'return manual;'
       - delay: 1.5s
       - script.execute:
           id: send_evse_cmd
           cmd: "stop"
           label: !lambda 'return "Заборона 22 (" + reason + ")";'
-          force: true
+          force: !lambda 'return manual;'
+
 interval:
-  - interval: 20s
+  - interval: 15s
     then:
       - script.execute: sync_evse_cloud
-
-  - interval: 60s
-    then:
-      - lambda: |-
-          if (hist_buf == nullptr || hist_cap == 0) return;
-          auto now = id(sntp_time).now();
-          HistPoint p;
-          p.hour = now.is_valid() ? now.hour : 0;
-          p.min = now.is_valid() ? now.minute : 0;
-          p.evse_a = (uint8_t) std::max(0, std::min(32, id(current_evse_amps)));
-          p.grid_v = isnan(id(evse_grid_voltage).state) ? 0 : (uint16_t) id(evse_grid_voltage).state;
-          p.bat_a = isnan(id(bms_current).state) ? 0 : (int16_t) (id(bms_current).state * 10.0f);
-          p.soc = isnan(id(bms_soc).state) ? 0 : (uint8_t) id(bms_soc).state;
-          p.relays = (id(relay_boiler).state ? 1 : 0) |
-                     (id(relay1).state ? 2 : 0) |
-                     (id(relay2).state ? 4 : 0) |
-                     (id(relay3).state ? 8 : 0);
-          hist_buf[id(hist_idx)] = p;
-          id(hist_idx) = (id(hist_idx) + 1) % hist_cap;
-          if (id(hist_count) < hist_cap) id(hist_count)++;
 
   - interval: 3s
     then:
@@ -293,15 +277,12 @@ interval:
           if (min_i > 0) { id(min_cell_num).publish_state(min_i); id(max_cell_num).publish_state(max_i); }
           if (isnan(id(bms_soc).state) || isnan(id(bms_current).state) || isnan(id(bms_volt).state)) return;
           float soc = id(bms_soc).state, curr = id(bms_current).state;
-
           auto now = id(sntp_time).now();
           int h1 = id(cfg_start_hour).state, h2 = id(cfg_stop_hour).state;
           bool day = !now.is_valid() || ((h1 <= h2) ? (now.hour >= h1 && now.hour < h2) : (now.hour >= h1 || now.hour < h2));
-
           bool car_wants_power = day && id(evse_auto_mode).state && id(evse_priority_mode).state &&
-                                 id(car_plugged) && (soc >= id(cfg_min_soc).state) &&
+                                 id(car_plugged) && !id(car_full_lock) && (soc >= id(cfg_min_soc).state) &&
                                  (id(current_evse_amps) < (int)id(cfg_max_amps).state);
-
           if (id(shed_pending_check) && (millis() - id(last_shed_ms) >= 6000)) {
             id(shed_pending_check) = false;
             float delta = curr - id(shed_curr_before);
@@ -309,9 +290,7 @@ interval:
               id(last_shed_ms) = 0;
             }
           }
-
           int req_ticks = std::max(1, (int)(id(ten_delay_s).state / 3.0));
-
           if (id(boiler_auto).state) {
             if (curr < id(ten_off_amps).state || soc < (id(boiler_min_soc).state - 3.0)) {
               id(boiler_up_ticks) = 0;
@@ -323,7 +302,6 @@ interval:
               }
             } else id(boiler_up_ticks) = 0;
           }
-
           if (id(relay_auto).state) {
             if (curr < id(ten_off_amps).state || soc < (id(ten_min_soc).state - 3.0)) {
               id(ten_up_ticks) = 0;
@@ -339,60 +317,85 @@ interval:
               }
             } else id(ten_up_ticks) = 0;
           }
-
           if (!id(evse_auto_mode).state) return;
+          if (!id(car_plugged)) {
+            id(up_tick_counter) = 0;
+            id(current_evse_amps) = 0;
+            return;
+          }
           int cur_a = id(current_evse_amps);
-          if (!id(car_plugged) && cur_a == 0) { id(up_tick_counter) = 0; return; }
-
+          int st = id(evse_last_status);
+          bool is_prohibited = (st == 22 || (st & 16) != 0);
+          float real_meas_a = isnan(id(evse_real_amps).state) ? 0.0f : id(evse_real_amps).state;
+          if (cur_a > 0 && id(last_start_ms) > 0 && (millis() - id(last_start_ms) > 25000) && (millis() - id(last_cmd_ms) > 20000)) {
+            if (real_meas_a < 1.5f && st == 1) {
+              id(car_full_lock) = true;
+              if (!id(stop_at_16a)->is_running()) {
+                id(stop_at_16a)->execute("Авто досягло ліміту %", false);
+              }
+              return;
+            }
+          }
           float gv = id(evse_grid_voltage).state, min_gv = id(cfg_min_grid_v).state, dis_l = id(cfg_discharge_limit).state, chg_l = id(cfg_charge_limit).state;
           float min_s = id(cfg_min_soc).state, n_lim = id(cfg_night_blackout_limit).state;
           int max_a = id(cfg_max_amps).state, n_a = id(cfg_night_amps).state;
-
           auto send_a = [&](int a, const char* tag) {
             a = std::max(6, std::min(32, a));
-            id(current_evse_amps) = a; id(evse_real_amps).publish_state(a); int idx = std::max(0, std::min(13, (32 - a) / 2));
+            id(current_evse_amps) = a;
+            int idx = std::max(0, std::min(13, (32 - a) / 2));
             char b[24], l[40]; snprintf(b, sizeof(b), "start\n%d\n0\n", idx); snprintf(l, sizeof(l), "%d А (%s)", a, tag);
             id(send_evse_cmd)->execute(std::string(b), std::string(l), false);
           };
-
           if (id(wait_for_fresh_v) && (millis() - id(last_cmd_ms) < 35000)) return;
-          if (!isnan(gv) && gv > 100 && gv < min_gv) {
+          if (!isnan(gv) && gv > 150 && gv < min_gv) {
             id(up_tick_counter) = 0;
             id(wait_for_fresh_v) = true;
             id(last_drop_ms) = millis();
             float base_v = (id(pre_up_v) > min_gv) ? id(pre_up_v) : (min_gv + 4.0f);
             id(v_target_up) = std::max(id(v_target_up), base_v + 4.0f);
             if (cur_a > 6) send_a(cur_a - 2, "Низька мережа");
-            else if (cur_a == 6 && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("Низька мережа");
+            else if (cur_a == 6 && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("Низька мережа", false);
             return;
           }
-
           float req_v_up = std::max(min_gv + 5.0f, id(v_target_up));
           bool v_ok = (isnan(gv) || gv >= req_v_up) && (id(last_drop_ms) == 0 || (millis() - id(last_drop_ms) >= 600000));
-
           if (!day) {
             if (!id(evse_night_grid_mode).state) {
-              if ((cur_a > 0 || id(evse_last_status) == 1) && !id(stop_at_16a)->is_running()) {
+              if (!is_prohibited && (millis() - id(last_cmd_ms) > 15000) && !id(stop_at_16a)->is_running()) {
                 id(v_target_up) = 0;
-                id(stop_at_16a)->execute("Кінець ночі");
+                id(stop_at_16a)->execute("Кінець ночі", false);
               }
               return;
             }
-            if (curr < n_lim) { id(up_tick_counter) = 0; if (cur_a && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("Блекаут вночі"); return; }
+            if (id(car_full_lock)) return;
+            if (curr < n_lim) {
+              id(up_tick_counter) = 0;
+              if (!is_prohibited && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("Блекаут вночі", false);
+              return;
+            }
             if (cur_a < n_a && curr >= -2.0 && v_ok) {
               if (++id(up_tick_counter) >= 5) {
                 id(up_tick_counter) = 0; id(wait_for_fresh_v) = true;
-                if (!isnan(gv) && gv > 100) id(pre_up_v) = gv;
+                if (!isnan(gv) && gv > 150) id(pre_up_v) = gv;
                 send_a(cur_a == 0 ? 6 : std::min(n_a, cur_a + 2), "Ніч мережа");
               }
             } else id(up_tick_counter) = 0;
             return;
           }
-
-          if (soc < min_s) { if (cur_a && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("SOC < ліміту"); return; }
-
+          if (id(car_full_lock)) {
+            if (!is_prohibited && (millis() - id(last_cmd_ms) > 15000) && !id(stop_at_16a)->is_running()) {
+              id(stop_at_16a)->execute("Авто повне", false);
+            }
+            return;
+          }
+          if (soc < min_s) {
+            if (!is_prohibited && (millis() - id(last_cmd_ms) > 15000) && !id(stop_at_16a)->is_running()) {
+              id(stop_at_16a)->execute("SOC < ліміту", false);
+            }
+            return;
+          }
           float req_chg_for_shed = (cur_a == 0) ? 15.0f : chg_l;
-          if (id(evse_priority_mode).state && id(car_plugged) && cur_a < max_a && curr <= req_chg_for_shed) {
+          if (id(evse_priority_mode).state && cur_a < max_a && curr <= req_chg_for_shed) {
             if (!id(shed_pending_check) && (id(last_shed_ms) == 0 || (millis() - id(last_shed_ms) >= 9000))) {
               bool shed_done = false;
               if (id(relay3).state) { id(relay3).turn_off(); shed_done = true; }
@@ -407,62 +410,26 @@ interval:
               }
             }
           }
-
           float req_chg = (cur_a == 0) ? std::max(28.0f, chg_l) : chg_l;
           if (curr < dis_l) {
             id(up_tick_counter) = 0;
-            if (cur_a > 6) send_a(cur_a - 2, "Швидке зниження"); else if (cur_a == 6 && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("Пауза розряд");
+            if (cur_a > 6) send_a(cur_a - 2, "Швидке зниження");
+            else if (!is_prohibited && (millis() - id(last_cmd_ms) > 15000) && !id(stop_at_16a)->is_running()) {
+              id(stop_at_16a)->execute("Немає сонця", false);
+            }
           } else if (curr > req_chg && soc >= (min_s + 2) && v_ok) {
             if (++id(up_tick_counter) >= 5) {
               id(up_tick_counter) = 0;
               int nxt = cur_a == 0 ? 6 : std::min(max_a, cur_a + 2);
               if (nxt != cur_a) {
                 id(wait_for_fresh_v) = true;
-                if (!isnan(gv) && gv > 100) id(pre_up_v) = gv;
-                send_a(nxt, cur_a == 0 ? "Старт 6 А" : "Підвищення");
+                if (!isnan(gv) && gv > 150) id(pre_up_v) = gv;
+                send_a(nxt, cur_a == 0 ? "Старт від сонця" : "Підвищення");
               }
             }
-          } else id(up_tick_counter) = 0;
-button:
-  - {platform: template, name: "1.06 Авто: Заряд 32 А (Вручну)", on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А", force: true}}, {lambda: 'id(current_evse_amps) = 32; id(evse_real_amps).publish_state(32);'}]}
-  - {platform: template, name: "1.07 Авто: Заряд 16 А (Вручну)", on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А", force: true}}, {lambda: 'id(current_evse_amps) = 16; id(evse_real_amps).publish_state(16);'}]}
-  - {platform: template, name: "1.08 Авто: Заряд 6 А (Вручну)", on_press: [{script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А", force: true}}, {lambda: 'id(current_evse_amps) = 6; id(evse_real_amps).publish_state(6);'}]}
-  - {platform: template, name: "1.09 Авто: Зупинити + Заборона 22 (Вручну)", on_press: [{script.execute: {id: stop_at_16a, reason: "Вручну"}}]}
-
-binary_sensor:
-  - {platform: template, name: "1.00 Авто: Пістолет підключено", id: evse_plugged_sensor}
-  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, online_status: {name: "2.01 АКБ: Зв'язок з BMS"}, charging: {name: "2.14 АКБ: Заряд активний"}, discharging: {name: "2.15 АКБ: Розряд активний"}, balancing: {name: "2.16 АКБ: Балансування активне"}}
-
-switch:
-  - platform: template
-    name: "1.04 Авто: Увімкнути автоматику"
-    id: evse_auto_mode
-    optimistic: true
-    restore_mode: RESTORE_DEFAULT_ON
-    on_turn_off:
-      - if:
-          condition: {lambda: 'return id(current_evse_amps) > 16;'}
-          then:
-            - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А (Вимк. авто)", force: true}
-            - lambda: 'id(current_evse_amps) = 16; id(evse_real_amps).publish_state(16);'
-  - {platform: template, name: "1.05 Авто: Нічний заряд від мережі", id: evse_night_grid_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_OFF}
-  - {platform: template, name: "1.19 Авто: Пріоритет над ТЕНами/Бойлером", id: evse_priority_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
-  - platform: template
-    name: "3.01 Бойлер: Автоматика"
-    id: boiler_auto
-    optimistic: true
-    restore_mode: RESTORE_DEFAULT_ON
-    on_turn_off:
-      - switch.turn_off: relay_boiler
-  - {platform: gpio, pin: GPIO7, name: "3.02 Бойлер (GPIO7)", id: relay_boiler}
-  - {platform: template, name: "4.01 ТЕНи: Автоматика", id: relay_auto, optimistic: true, restore_mode: RESTORE_DEFAULT_ON}
-  - {platform: gpio, pin: GPIO4, name: "4.02 ТЕН 1 (GPIO4)", id: relay1}
-  - {platform: gpio, pin: GPIO5, name: "4.03 ТЕН 2 (GPIO5)", id: relay2}
-  - {platform: gpio, pin: GPIO6, name: "4.04 ТЕН 3 (GPIO6)", id: relay3}
-
-sensor:
-  - {platform: template, name: "1.02 Авто: Струм станції (факт)", id: evse_real_amps, unit_of_measurement: "А", accuracy_decimals: 0}
-  - {platform: template, name: "1.03 Авто: Напруга мережі", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0}
-  - {platform: template, name: "2.07 АКБ: Номер мін. комірки", id: min_cell_num, accuracy_decimals: 0}
-  - {platform: template, name: "2.09 АКБ: Номер макс. комірки", id: max_cell_num, accuracy_decimals: 0}
-  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "2.02 АКБ: Заряд батареї", id: bms_soc}, total_voltage: {name: "2.03 АКБ: Загальна напруга", id: bms_volt}, current: {name: "2.04 АКБ: Струм", id: bms_current}, power: {name: "2.05 АКБ: Потужність"}, min_cell_voltage: {name: "2.06 АКБ: Мін. напруга комірки"}, max_cell_voltage: {name: "2.08 АКБ: Макс. напруга комірки"}, delta_cell_voltage: {name: "2.10 АКБ: Різниця комірок"}, temperature_sensor_1: {name: "2.11 АКБ: Температура 1"}, temperature_sensor_2: {name: "2.12 АКБ: Температура 2"}, power_tube_temperature: {name: "2.13 АКБ: Температура ключів"}, cell_voltage_1: {id: c1, internal: true}, cell_voltage_2: {id: c2, internal: true}, cell_voltage_3: {id: c3, internal: true}, cell_voltage_4: {id: c4, internal: true}, cell_voltage_5: {id: c5, internal: true}, cell_voltage_6: {id: c6, internal: true}, cell_voltage_7: {id: c7, internal: true}, cell_voltage_8: {id: c8, internal: true}, cell_voltage_9: {id: c9, internal: true}, cell_voltage_10: {id: c10, internal: true}, cell_voltage_11: {id: c11, internal: true}, cell_voltage_12: {id: c12, internal: true}, cell_voltage_13: {id: c13, internal: true}, cell_voltage_14: {id: c14, internal: true}, cell_voltage_15: {id: c15, internal: true}, cell_voltage_16: {id: c16, internal: true}}
+          } else {
+            id(up_tick_counter) = 0;
+            if (cur_a == 0 && !is_prohibited && (st == 1 || st == 4) && (millis() - id(last_cmd_ms) > 20000) && !id(stop_at_16a)->is_running()) {
+              id(stop_at_16a)->execute("Очікування сонця", false);
+            }
+          }
