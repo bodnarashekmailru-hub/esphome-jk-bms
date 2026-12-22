@@ -103,21 +103,21 @@ text_sensor:
       sorting_weight: 2
 
 number:
-  - {platform: template, name: "Авто: Макс. струм день (А)", id: cfg_max_amps, min_value: 6, max_value: 32, step: 2, initial_value: 32, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 1}}
-  - {platform: template, name: "Авто: Ліміт розряду день (А)", id: cfg_discharge_limit, min_value: -40, max_value: 0, step: 1, initial_value: -5, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 2}}
-  - {platform: template, name: "Авто: Поріг заряду для росту (А)", id: cfg_charge_limit, min_value: 1, max_value: 25, step: 1, initial_value: 10, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 3}}
-  - {platform: template, name: "Авто: Мін. заряд АКБ день (%)", id: cfg_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 40, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 4}}
-  - {platform: template, name: "Авто: Година старту дня (0-23)", id: cfg_start_hour, min_value: 0, max_value: 23, step: 1, initial_value: 7, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 5}}
-  - {platform: template, name: "Авто: Година кінця дня (0-23)", id: cfg_stop_hour, min_value: 0, max_value: 23, step: 1, initial_value: 23, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 6}}
-  - {platform: template, name: "Авто: Струм ніч мережа (А)", id: cfg_night_amps, min_value: 6, max_value: 32, step: 2, initial_value: 16, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 7}}
-  - {platform: template, name: "Авто: Стоп ніч при розряді (А)", id: cfg_night_blackout_limit, min_value: -50, max_value: -5, step: 1, initial_value: -15, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 8}}
-  - {platform: template, name: "Авто: Мін. напруга мережі (В)", id: cfg_min_grid_v, min_value: 170, max_value: 220, step: 1, initial_value: 195, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 9}}
-  - {platform: template, name: "Бойлер: Поріг вмикання (+А)", id: boiler_on_amps, min_value: 10, max_value: 80, step: 1, initial_value: 40, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 10}}
-  - {platform: template, name: "Бойлер: Мін. заряд АКБ (%)", id: boiler_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 60, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 11}}
-  - {platform: template, name: "ТЕН: Поріг вмикання (+А)", id: ten_on_amps, min_value: 5, max_value: 80, step: 1, initial_value: 33, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 12}}
-  - {platform: template, name: "ТЕН: Поріг вимкнення (-А)", id: ten_off_amps, min_value: -30, max_value: 0, step: 1, initial_value: -3, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 13}}
-  - {platform: template, name: "ТЕН: Мін. заряд АКБ (%)", id: ten_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 75, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 14}}
-  - {platform: template, name: "ТЕН: Затримка вмикання (сек)", id: ten_delay_s, min_value: 3, max_value: 60, step: 1, initial_value: 15, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 15}}
+  - {platform: template, name: "Авто: Макс. струм день (А) [1]", id: cfg_max_amps, min_value: 6, max_value: 32, step: 2, initial_value: 32, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 1}}
+  - {platform: template, name: "Авто: Ліміт розряду день (А) [2]", id: cfg_discharge_limit, min_value: -40, max_value: 0, step: 1, initial_value: -5, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 2}}
+  - {platform: template, name: "Авто: Поріг заряду для росту (А) [3]", id: cfg_charge_limit, min_value: 1, max_value: 25, step: 1, initial_value: 10, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 3}}
+  - {platform: template, name: "Авто: Мін. заряд АКБ день (%) [4]", id: cfg_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 40, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 4}}
+  - {platform: template, name: "Авто: Година старту дня (0-23) [5]", id: cfg_start_hour, min_value: 0, max_value: 23, step: 1, initial_value: 7, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 5}}
+  - {platform: template, name: "Авто: Година кінця дня (0-23) [6]", id: cfg_stop_hour, min_value: 0, max_value: 23, step: 1, initial_value: 23, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 6}}
+  - {platform: template, name: "Авто: Струм ніч мережа (А) [7]", id: cfg_night_amps, min_value: 6, max_value: 32, step: 2, initial_value: 16, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 7}}
+  - {platform: template, name: "Авто: Стоп ніч при розряді (А) [8]", id: cfg_night_blackout_limit, min_value: -50, max_value: -5, step: 1, initial_value: -15, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 8}}
+  - {platform: template, name: "Авто: Мін. напруга мережі (В) [9]", id: cfg_min_grid_v, min_value: 170, max_value: 220, step: 1, initial_value: 195, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 9}}
+  - {platform: template, name: "Бойлер: Поріг вмикання (+А) [10]", id: boiler_on_amps, min_value: 10, max_value: 80, step: 1, initial_value: 40, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 10}}
+  - {platform: template, name: "Бойлер: Мін. заряд АКБ (%) [11]", id: boiler_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 60, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 11}}
+  - {platform: template, name: "ТЕН: Поріг вмикання (+А) [12]", id: ten_on_amps, min_value: 5, max_value: 80, step: 1, initial_value: 33, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 12}}
+  - {platform: template, name: "ТЕН: Поріг вимкнення (-А) [13]", id: ten_off_amps, min_value: -30, max_value: 0, step: 1, initial_value: -3, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 13}}
+  - {platform: template, name: "ТЕН: Мін. заряд АКБ (%) [14]", id: ten_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 75, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 14}}
+  - {platform: template, name: "ТЕН: Затримка вмикання (сек) [15]", id: ten_delay_s, min_value: 3, max_value: 60, step: 1, initial_value: 15, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_settings, sorting_weight: 15}}
 
 script:
   - id: send_evse_cmd
@@ -389,3 +389,54 @@ button:
     on_press:
       - lambda: 'id(car_full_lock) = false; id(current_evse_amps) = 16;'
       - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А (Вручну)", force: true}
+  - platform: template
+    name: "Заряд 6 А (Вручну)"
+    web_server: {sorting_group_id: group_auto, sorting_weight: 10}
+    on_press:
+      - lambda: 'id(car_full_lock) = false; id(current_evse_amps) = 6;'
+      - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А (Вручну)", force: true}
+  - platform: template
+    name: "Зупинити + Заборона 22 (Вручну)"
+    web_server: {sorting_group_id: group_auto, sorting_weight: 11}
+    on_press:
+      - script.execute: {id: stop_at_16a, reason: "Вручну", manual: true}
+
+binary_sensor:
+  - {platform: template, name: "Пістолет підключено [B1]", id: evse_plugged_sensor, web_server: {sorting_group_id: group_auto, sorting_weight: 1}}
+  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, online_status: {name: "Зв'язок з BMS [B2]", web_server: {sorting_group_id: group_bms, sorting_weight: 1}}, charging: {name: "Заряд активний [B3]", web_server: {sorting_group_id: group_bms, sorting_weight: 14}}, discharging: {name: "Розряд активний [B4]", web_server: {sorting_group_id: group_bms, sorting_weight: 15}}, balancing: {name: "Балансування активне [B5]", web_server: {sorting_group_id: group_bms, sorting_weight: 16}}}
+
+switch:
+  - platform: template
+    name: "Увімкнути автоматику авто [S1]"
+    id: evse_auto_mode
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: group_auto, sorting_weight: 5}
+    on_turn_off:
+      - if:
+          condition: {lambda: 'return id(current_evse_amps) > 16;'}
+          then:
+            - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А (Вимк. авто)", force: false}
+            - lambda: 'id(current_evse_amps) = 16;'
+  - {platform: template, name: "Нічний заряд від мережі [S2]", id: evse_night_grid_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_OFF, web_server: {sorting_group_id: group_auto, sorting_weight: 6}}
+  - {platform: template, name: "Пріоритет авто над ТЕНами/Бойлером [S3]", id: evse_priority_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON, web_server: {sorting_group_id: group_auto, sorting_weight: 7}}
+  - platform: template
+    name: "Бойлер: Автоматика [S4]"
+    id: boiler_auto
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: group_boiler, sorting_weight: 1}
+    on_turn_off:
+      - switch.turn_off: relay_boiler
+  - {platform: gpio, pin: GPIO7, name: "Бойлер (GPIO7)", id: relay_boiler, web_server: {sorting_group_id: group_boiler, sorting_weight: 2}}
+  - {platform: template, name: "ТЕНи: Автоматика [S5]", id: relay_auto, optimistic: true, restore_mode: RESTORE_DEFAULT_ON, web_server: {sorting_group_id: group_boiler, sorting_weight: 3}}
+  - {platform: gpio, pin: GPIO4, name: "ТЕН 1 (GPIO4)", id: relay1, web_server: {sorting_group_id: group_boiler, sorting_weight: 4}}
+  - {platform: gpio, pin: GPIO5, name: "ТЕН 2 (GPIO5)", id: relay2, web_server: {sorting_group_id: group_boiler, sorting_weight: 5}}
+  - {platform: gpio, pin: GPIO6, name: "ТЕН 3 (GPIO6)", id: relay3, web_server: {sorting_group_id: group_boiler, sorting_weight: 6}}
+
+sensor:
+  - {platform: template, name: "Струм станції (факт) [1]", id: evse_real_amps, unit_of_measurement: "А", accuracy_decimals: 1, web_server: {sorting_group_id: group_auto, sorting_weight: 3}}
+  - {platform: template, name: "Напруга мережі (станція) [2]", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0, web_server: {sorting_group_id: group_auto, sorting_weight: 4}}
+  - {platform: template, name: "Номер мін. комірки [3]", id: min_cell_num, accuracy_decimals: 0, web_server: {sorting_group_id: group_bms, sorting_weight: 7}}
+  - {platform: template, name: "Номер макс. комірки [4]", id: max_cell_num, accuracy_decimals: 0, web_server: {sorting_group_id: group_bms, sorting_weight: 9}}
+  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "Заряд батареї (SOC)", id: bms_soc, web_server: {sorting_group_id: group_bms, sorting_weight: 2}}, total_voltage: {name: "Загальна напруга [5]", id: bms_volt, web_server: {sorting_group_id: group_bms, sorting_weight: 3}}, current: {name: "Струм батареї [6]", id: bms_current, web_server: {sorting_group_id: group_bms, sorting_weight: 4}}, power: {name: "Потужність батареї [7]", web_server: {sorting_group_id: group_bms, sorting_weight: 5}}, min_cell_voltage: {name: "Мін. напруга комірки [8]", web_server: {sorting_group_id: group_bms, sorting_weight: 6}}, max_cell_voltage: {name: "Макс. напруга комірки [9]", web_server: {sorting_group_id: group_bms, sorting_weight: 8}}, delta_cell_voltage: {name: "Різниця комірок (Дельта) [10]", web_server: {sorting_group_id: group_bms, sorting_weight: 10}}, temperature_sensor_1: {name: "Температура 1", web_server: {sorting_group_id: group_bms, sorting_weight: 11}}, temperature_sensor_2: {name: "Температура 2", web_server: {sorting_group_id: group_bms, sorting_weight: 12}}, power_tube_temperature: {name: "Температура ключів (MOS)", web_server: {sorting_group_id: group_bms, sorting_weight: 13}}, cell_voltage_1: {id: c1, internal: true}, cell_voltage_2: {id: c2, internal: true}, cell_voltage_3: {id: c3, internal: true}, cell_voltage_4: {id: c4, internal: true}, cell_voltage_5: {id: c5, internal: true}, cell_voltage_6: {id: c6, internal: true}, cell_voltage_7: {id: c7, internal: true}, cell_voltage_8: {id: c8, internal: true}, cell_voltage_9: {id: c9, internal: true}, cell_voltage_10: {id: c10, internal: true}, cell_voltage_11: {id: c11, internal: true}, cell_voltage_12: {id: c12, internal: true}, cell_voltage_13: {id: c13, internal: true}, cell_voltage_14: {id: c14, internal: true}, cell_voltage_15: {id: c15, internal: true}, cell_voltage_16: {id: c16, internal: true}}
