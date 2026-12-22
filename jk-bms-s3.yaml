@@ -20,7 +20,8 @@ psram:
 wifi:
   power_save_mode: none
   networks:
-    - {ssid: "TP-Link_9FEF-2, password: "01585346"}
+    - {ssid: "TP-Link_9FEF-2", password: "01585346"}
+    - {ssid: "TP-Link_9FEF", password: "01585346"}
   ap: {ssid: "JK-BMS-Setup"}
 
 captive_portal:
