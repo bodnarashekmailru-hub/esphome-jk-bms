@@ -487,7 +487,7 @@ switch:
           then:
             - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А (Вимк. авто)", force: false}
             - lambda: 'id(current_evse_amps) = 16;'
-  - {platform: template, name: "Нічний заряд від мережі [S2]", id: evse_night_grid_mode, optimistic: true, restore_mode: RESTORE_ALWAYS, web_server: {sorting_group_id: group_auto, sorting_weight: 6}}
+  - {platform: template, name: "Нічний заряд від мережі [S2]", id: evse_night_grid_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_OFF, web_server: {sorting_group_id: group_auto, sorting_weight: 6}}
   - {platform: template, name: "Пріоритет авто над ТЕНами/Бойлером [S3]", id: evse_priority_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON, web_server: {sorting_group_id: group_auto, sorting_weight: 7}}
   - platform: template
     name: "Бойлер: Автоматика [S4]"
