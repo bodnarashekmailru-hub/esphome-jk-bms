@@ -452,3 +452,61 @@ button:
       - script.execute: {id: send_evse_cmd, cmd: "start\n0\n0\n", label: "32 А (Вручну)", force: true}
   - platform: template
     name: "Заряд 16 А (Вручну)"
+    web_server: {sorting_group_id: group_auto, sorting_weight: 9}
+    on_press:
+      - lambda: 'id(car_full_lock) = false; id(banned_22_sent) = false; id(current_evse_amps) = 16;'
+      - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А (Вручну)", force: true}
+  - platform: template
+    name: "Заряд 6 А (Вручну)"
+    web_server: {sorting_group_id: group_auto, sorting_weight: 10}
+    on_press:
+      - lambda: 'id(car_full_lock) = false; id(banned_22_sent) = false; id(current_evse_amps) = 6;'
+      - script.execute: {id: send_evse_cmd, cmd: "start\n13\n0\n", label: "6 А (Вручну)", force: true}
+  - platform: template
+    name: "Зупинити + Заборона 22 (Вручну)"
+    web_server: {sorting_group_id: group_auto, sorting_weight: 11}
+    on_press:
+      - script.execute: {id: stop_at_16a, reason: "Вручну", manual: true}
+
+binary_sensor:
+  - {platform: template, name: "Пістолет підключено [B1]", id: evse_plugged_sensor, web_server: {sorting_group_id: group_auto, sorting_weight: 1}}
+  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, online_status: {name: "Зв'язок з BMS [B2]", web_server: {sorting_group_id: group_bms, sorting_weight: 1}}, charging: {name: "Заряд активний [B3]", web_server: {sorting_group_id: group_bms, sorting_weight: 14}}, discharging: {name: "Розряд активний [B4]", web_server: {sorting_group_id: group_bms, sorting_weight: 15}}, balancing: {name: "Балансування активне [B5]", web_server: {sorting_group_id: group_bms, sorting_weight: 16}}}
+
+switch:
+  - platform: template
+    name: "Увімкнути автоматику авто [S1]"
+    id: evse_auto_mode
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: group_auto, sorting_weight: 5}
+    on_turn_on:
+      - lambda: 'id(banned_22_sent) = false;'
+    on_turn_off:
+      - if:
+          condition: {lambda: 'return id(current_evse_amps) > 16;'}
+          then:
+            - script.execute: {id: send_evse_cmd, cmd: "start\n8\n0\n", label: "16 А (Вимк. авто)", force: false}
+            - lambda: 'id(current_evse_amps) = 16;'
+  - {platform: template, name: "Нічний заряд від мережі [S2]", id: evse_night_grid_mode, optimistic: true, restore_mode: RESTORE_ALWAYS, web_server: {sorting_group_id: group_auto, sorting_weight: 6}}
+  - {platform: template, name: "Пріоритет авто над ТЕНами/Бойлером [S3]", id: evse_priority_mode, optimistic: true, restore_mode: RESTORE_DEFAULT_ON, web_server: {sorting_group_id: group_auto, sorting_weight: 7}}
+  - platform: template
+    name: "Бойлер: Автоматика [S4]"
+    id: boiler_auto
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: group_boiler, sorting_weight: 1}
+    on_turn_off:
+      - switch.turn_off: relay_boiler
+  - {platform: gpio, pin: GPIO7, name: "Бойлер (GPIO7)", id: relay_boiler, web_server: {sorting_group_id: group_boiler, sorting_weight: 2}}
+  - {platform: template, name: "ТЕНи: Автоматика [S5]", id: relay_auto, optimistic: true, restore_mode: RESTORE_DEFAULT_ON, web_server: {sorting_group_id: group_boiler, sorting_weight: 3}}
+  - {platform: gpio, pin: GPIO4, name: "ТЕН 1 (GPIO4)", id: relay1, web_server: {sorting_group_id: group_boiler, sorting_weight: 4}}
+  - {platform: gpio, pin: GPIO5, name: "ТЕН 2 (GPIO5)", id: relay2, web_server: {sorting_group_id: group_boiler, sorting_weight: 5}}
+  - {platform: gpio, pin: GPIO6, name: "ТЕН 3 (GPIO6)", id: relay3, web_server: {sorting_group_id: group_boiler, sorting_weight: 6}}
+
+sensor:
+  - {platform: template, name: "Струм станції (факт) [1]", id: evse_real_amps, unit_of_measurement: "А", accuracy_decimals: 1, web_server: {sorting_group_id: group_auto, sorting_weight: 3}}
+  - {platform: template, name: "Напруга мережі (станція) [2]", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0, web_server: {sorting_group_id: group_auto, sorting_weight: 4}}
+  - {platform: template, name: "Номер мін. комірки [3]", id: min_cell_num, accuracy_decimals: 0, web_server: {sorting_group_id: group_bms, sorting_weight: 7}}
+  - {platform: template, name: "Номер макс. комірки [4]", id: max_cell_num, accuracy_decimals: 0, web_server: {sorting_group_id: group_bms, sorting_weight: 9}}
+  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "Заряд батареї (SOC)", id: bms_soc, web_server: {sorting_group_id: group_bms, sorting_weight: 2}}, total_voltage: {name: "Загальна напруга [5]", id: bms_volt, web_server: {sorting_group_id: group_bms, sorting_weight: 3}}, current: {name: "Струм батареї [6]", id: bms_current, web_server: {sorting_group_id: group_bms, sorting_weight: 4}}, power: {name: "Потужність батареї [7]", web_server: {sorting_group_id: group_bms, sorting_weight: 5}}, min_cell_voltage: {name: "Мін. напруга комірки [8]", web_server: {sorting_group_id: group_bms, sorting_weight: 6}}, max_cell_voltage: {name: "Макс. напруга комірки [9]", web_server: {sorting_group_id: group_bms, sorting_weight: 8}}, delta_cell_voltage: {name: "Різниця комірок (Дельта) [10]", web_server: {sorting_group_id: group_bms, sorting_weight: 10}}, temperature_sensor_1: {name: "Температура 1", web_server: {sorting_group_id: group_bms, sorting_weight: 11}}, temperature_sensor_2: {name: "Температура 2", web_server: {sorting_group_id: group_bms, sorting_weight: 12}}, power_tube_temperature: {name: "Температура ключів (MOS)", web_server: {sorting_group_id: group_bms, sorting_weight: 13}}, cell_voltage_1: {id: c1, internal: true}, cell_voltage_2: {id: c2, internal: true}, cell_voltage_3: {id: c3, internal: true}, cell_voltage_4: {id: c4, internal: true}, cell_voltage_5: {id: c5, internal: true}, cell_voltage_6: {id: c6, internal: true}, cell_voltage_7: {id: c7, internal: true}, cell_voltage_8: {id: c8, internal: true}, cell_voltage_9: {id: c9, internal: true}, cell_voltage_10: {id: c10, internal: true}, cell_voltage_11: {id: c11, internal: true}, cell_voltage_12: {id: c12, internal: true}, cell_voltage_13: {id: c13, internal: true}, cell_voltage_14: {id: c14, internal: true}, cell_voltage_15: {id: c15, internal: true}, cell_voltage_16: {id: c16, internal: true}}
+
