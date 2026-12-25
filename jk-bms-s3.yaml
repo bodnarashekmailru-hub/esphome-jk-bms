@@ -616,6 +616,7 @@ interval:
               id(stop_at_16a)->execute("Очікування сонця", false);
             }
           }
+        }
 button:
   - platform: template
     name: "Скинути блок мережі [B0]"
