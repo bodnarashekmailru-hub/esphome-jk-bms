@@ -308,7 +308,6 @@ interval:
           int cur_a = id(current_evse_amps);
           bool is_prohibited = (st == 22 || (st & 16) != 0) || id(banned_22_sent);
 
-          // 1. Автоскидання 15-хвилинного блоку мережі (900 000 мс)
           if (id(grid_charge_lock) && (millis() - id(grid_lock_ms) >= 900000UL)) {
             id(grid_charge_lock) = false;
             id(grid_lock_ms) = 0;
@@ -316,9 +315,7 @@ interval:
             id(sun_obs_min_c) = 999; id(sun_obs_max_c) = -999;
           }
 
-          // 2. Перевірка 3-го ступеня (тест під навантаженням)
           if (id(check_grid_source) == 1 && (millis() - id(load_test_start_ms) >= 6000)) {
-            // Тест після вмикання ТЕН-1 або Бойлера (6 с)
             id(check_grid_source) = 0;
             float c_drop = id(pre_load_start_curr) - curr;
             float v_drop = (!isnan(gv) && gv > 150 && id(pre_load_start_v) > 150) ? (id(pre_load_start_v) - gv) : 0.0f;
@@ -336,7 +333,6 @@ interval:
               id(solar_active) = true;
             }
           } else if (id(check_grid_source) == 2) {
-            // Тест після старту VW ID.4: чекаємо реальний струм > 4.0 А (до 20 с) + 10 с на розгін
             if (real_meas_a > 4.0f && id(car_ramp_ok_ms) == 0) {
               id(car_ramp_ok_ms) = millis();
             }
@@ -362,7 +358,6 @@ interval:
             }
           }
 
-          // 3. Контроль активності навантажень (скидання solar_active при повному вимкненні)
           bool any_load_on = id(relay1).state || id(relay2).state || id(relay3).state || id(relay_boiler).state || (cur_a > 0);
           if (!any_load_on && id(check_grid_source) == 0 && id(solar_active)) {
             id(solar_active) = false;
@@ -378,8 +373,6 @@ interval:
                                  id(car_plugged) && !id(car_full_lock) && (soc >= id(cfg_min_soc).state) &&
                                  (cur_a < (int)id(cfg_max_amps).state);
 
-          // 4. Єдиний «Сонячний шлюз» (2 хв пульсацій АКБ >= 1.5 А + вікно 224-230 В)
-          bool want_first_load = false;
           if (!id(solar_active) && !id(grid_charge_lock) && id(check_grid_source) == 0) {
             bool car_cand = day && id(evse_auto_mode).state && id(car_plugged) && !id(car_full_lock) &&
                             (cur_a == 0) && (curr > std::max(28.0f, id(cfg_charge_limit).state)) && (soc >= id(cfg_min_soc).state + 2);
@@ -387,9 +380,7 @@ interval:
                                (curr >= id(boiler_on_amps).state) && (soc >= id(boiler_min_soc).state);
             bool ten_cand = id(relay_auto).state && !id(relay1).state && !car_wants_power &&
                             (curr >= id(ten_on_amps).state) && (soc >= id(ten_min_soc).state);
-            want_first_load = car_cand || boiler_cand || ten_cand;
-
-            if (want_first_load) {
+            if (car_cand || boiler_cand || ten_cand) {
               if (!isnan(gv) && gv > 150 && (gv < 224.0f || gv > 230.0f)) {
                 id(solar_obs_ticks) = 0;
                 id(sun_obs_min_c) = 999; id(sun_obs_max_c) = -999;
@@ -404,15 +395,13 @@ interval:
                   id(solar_obs_ticks) = 0;
                   id(sun_obs_min_c) = 999; id(sun_obs_max_c) = -999;
                   if (swing < 1.5f) {
-                    // Рівний струм АКБ (характерний для мережі) — скидаємо спостереження без пуску
                     if (millis() - id(last_cmd_ms) > 12000) {
                       id(evse_cmd_status).publish_state("Рівний струм АКБ (очікування сонця)");
                     }
                   } else {
-                    // Пульсації підтверджені — дозволяємо перший тестовий пуск!
                     id(pre_load_start_curr) = curr;
                     id(pre_load_start_v) = (!isnan(gv) && gv > 150) ? gv : 0;
-                    id(check_grid_source) = -1; // Прапорець готовності до тестового пуску
+                    id(check_grid_source) = -1;
                   }
                 }
               }
@@ -423,8 +412,6 @@ interval:
           }
 
           bool solar_gate_open = id(solar_active) || (id(check_grid_source) == -1);
-
-          // 5. Каскадне скидання навантажень на користь авто
           if (id(shed_pending_check) && (millis() - id(last_shed_ms) >= 6000)) {
             id(shed_pending_check) = false;
             if ((curr - id(shed_curr_before)) < 8.0f) id(last_shed_ms) = 0;
@@ -470,6 +457,9 @@ interval:
                   id(relay3).turn_on();
                 }
               }
+            } else id(ten_up_ticks) = 0;
+          }
+
           if (!id(evse_auto_mode).state) return;
 
           if (!id(car_plugged)) {
