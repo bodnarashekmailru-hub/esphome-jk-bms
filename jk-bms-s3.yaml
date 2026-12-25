@@ -315,47 +315,34 @@ interval:
             id(sun_obs_min_c) = 999; id(sun_obs_max_c) = -999;
           }
 
+          // 2. Еталонна перевірка 3-го ступеня (завжди через ТЕН 1 на 6 секунд)
           if (id(check_grid_source) == 1 && (millis() - id(load_test_start_ms) >= 6000)) {
             id(check_grid_source) = 0;
             float c_drop = id(pre_load_start_curr) - curr;
-            float v_drop = (!isnan(gv) && gv > 150 && id(pre_load_start_v) > 150) ? (id(pre_load_start_v) - gv) : 0.0f;
-            if ((c_drop < 4.5f && curr > 15.0f) || (v_drop >= 4.0f)) {
+            bool bad_v = (!isnan(gv) && gv > 150 && (gv < 222.0f || gv > 232.0f));
+            if (bad_v || (c_drop < 6.0f && curr > 15.0f)) {
+              // Це мережа або байпас — вимикаємо ТЕН 1 і ставимо блок на 15 хв
               id(grid_charge_lock) = true;
               id(grid_lock_ms) = millis();
               id(solar_active) = false;
-              if (id(relay3).state) id(relay3).turn_off();
-              if (id(relay2).state) id(relay2).turn_off();
               if (id(relay1).state) id(relay1).turn_off();
-              if (id(relay_boiler).state) id(relay_boiler).turn_off();
               id(evse_cmd_status).publish_state("Блок: заряд від мережі (15 хв)");
               return;
             } else {
+              // Сонце підтверджено!
               id(solar_active) = true;
-            }
-          } else if (id(check_grid_source) == 2) {
-            if (real_meas_a > 4.0f && id(car_ramp_ok_ms) == 0) {
-              id(car_ramp_ok_ms) = millis();
-            }
-            bool car_test_ready = (id(car_ramp_ok_ms) > 0 && (millis() - id(car_ramp_ok_ms) >= 10000)) ||
-                                  (id(last_start_ms) > 0 && (millis() - id(last_start_ms) >= 26000));
-            if (car_test_ready) {
-              id(check_grid_source) = 0;
-              id(car_ramp_ok_ms) = 0;
-              float c_drop = id(pre_load_start_curr) - curr;
-              float v_drop = (!isnan(gv) && gv > 150 && id(pre_load_start_v) > 150) ? (id(pre_load_start_v) - gv) : 0.0f;
-              if ((c_drop < 5.0f && curr > 18.0f) || (v_drop >= 4.0f)) {
-                id(grid_charge_lock) = true;
-                id(grid_lock_ms) = millis();
-                id(solar_active) = false;
-                id(up_tick_counter) = 0;
-                if (!id(banned_22_sent) && !id(stop_at_16a)->is_running()) {
-                  id(stop_at_16a)->execute("Заряд АКБ від мережі", false);
-                }
-                return;
-              } else {
-                id(solar_active) = true;
+              // Якщо чекає авто — одразу вимикаємо тестовий ТЕН 1, щоб авто стартувало без перешкод
+              bool car_waiting = (id(evse_auto_mode).state && id(evse_priority_mode).state && id(car_plugged) && !id(car_full_lock) && (soc >= id(cfg_min_soc).state));
+              if (car_waiting && id(relay1).state) {
+                id(relay1).turn_off();
               }
             }
+          }
+
+          // 3. Єдиний захист по напрузі інвертора (222–232 В) та контроль активності шлюзу
+          bool grid_bypass_v = (!isnan(gv) && gv > 150 && (gv < 222.0f || gv > 232.0f));
+          if (grid_bypass_v && id(solar_active)) {
+            id(solar_active) = false;
           }
 
           bool any_load_on = id(relay1).state || id(relay2).state || id(relay3).state || id(relay_boiler).state || (cur_a > 0);
@@ -373,6 +360,7 @@ interval:
                                  id(car_plugged) && !id(car_full_lock) && (soc >= id(cfg_min_soc).state) &&
                                  (cur_a < (int)id(cfg_max_amps).state);
 
+          // 4. Єдиний «Сонячний шлюз» (224–230 В + 2 хв пульсацій АКБ >= 1.5 А -> запуск еталонного тесту ТЕН 1)
           if (!id(solar_active) && !id(grid_charge_lock) && id(check_grid_source) == 0) {
             bool car_cand = day && id(evse_auto_mode).state && id(car_plugged) && !id(car_full_lock) &&
                             (cur_a == 0) && (curr > std::max(28.0f, id(cfg_charge_limit).state)) && (soc >= id(cfg_min_soc).state + 2);
@@ -380,6 +368,7 @@ interval:
                                (curr >= id(boiler_on_amps).state) && (soc >= id(boiler_min_soc).state);
             bool ten_cand = id(relay_auto).state && !id(relay1).state && !car_wants_power &&
                             (curr >= id(ten_on_amps).state) && (soc >= id(ten_min_soc).state);
+
             if (car_cand || boiler_cand || ten_cand) {
               if (!isnan(gv) && gv > 150 && (gv < 224.0f || gv > 230.0f)) {
                 id(solar_obs_ticks) = 0;
@@ -399,9 +388,15 @@ interval:
                       id(evse_cmd_status).publish_state("Рівний струм АКБ (очікування сонця)");
                     }
                   } else {
+                    // Пульсації підтверджені — вмикаємо ТЕН 1 на 6 секунд як еталонне навантаження!
                     id(pre_load_start_curr) = curr;
                     id(pre_load_start_v) = (!isnan(gv) && gv > 150) ? gv : 0;
-                    id(check_grid_source) = -1;
+                    id(check_grid_source) = 1;
+                    id(load_test_start_ms) = millis();
+                    id(relay1).turn_on();
+                    if (millis() - id(last_cmd_ms) > 12000) {
+                      id(evse_cmd_status).publish_state("Тест сонця: ТЕН 1 (6 с)");
+                    }
                   }
                 }
               }
@@ -411,55 +406,46 @@ interval:
             }
           }
 
-          bool solar_gate_open = id(solar_active) || (id(check_grid_source) == -1);
+          // 5. Каскадне скидання навантажень на користь авто
           if (id(shed_pending_check) && (millis() - id(last_shed_ms) >= 6000)) {
             id(shed_pending_check) = false;
             if ((curr - id(shed_curr_before)) < 8.0f) id(last_shed_ms) = 0;
           }
 
+          // 6. Керування Бойлером та ТЕНами (тільки при solar_active == true та напрузі 222–232 В)
           int req_ticks = std::max(1, (int)(id(ten_delay_s).state / 3.0));
           if (id(boiler_auto).state) {
-            if (curr < id(ten_off_amps).state || soc < (id(boiler_min_soc).state - 3.0)) {
+            if (grid_bypass_v || curr < id(ten_off_amps).state || soc < (id(boiler_min_soc).state - 3.0)) {
               id(boiler_up_ticks) = 0;
               if (id(relay_boiler).state) id(relay_boiler).turn_off();
-            } else if (!car_wants_power && !id(grid_charge_lock) && solar_gate_open && curr >= id(boiler_on_amps).state && soc >= id(boiler_min_soc).state) {
+            } else if (!car_wants_power && !id(grid_charge_lock) && id(solar_active) && curr >= id(boiler_on_amps).state && soc >= id(boiler_min_soc).state) {
               if (++id(boiler_up_ticks) >= req_ticks) {
                 id(boiler_up_ticks) = 0;
-                if (!id(relay_boiler).state) {
-                  id(relay_boiler).turn_on();
-                  if (id(check_grid_source) == -1) {
-                    id(check_grid_source) = 1;
-                    id(load_test_start_ms) = millis();
-                  }
-                }
+                if (!id(relay_boiler).state) id(relay_boiler).turn_on();
               }
             } else id(boiler_up_ticks) = 0;
           }
 
-          if (id(relay_auto).state) {
-            if (curr < id(ten_off_amps).state || soc < (id(ten_min_soc).state - 3.0)) {
+          if (id(relay_auto).state && id(check_grid_source) == 0) {
+            if (grid_bypass_v) {
+              id(ten_up_ticks) = 0;
+              if (id(relay3).state) id(relay3).turn_off();
+              if (id(relay2).state) id(relay2).turn_off();
+              if (id(relay1).state) id(relay1).turn_off();
+            } else if (curr < id(ten_off_amps).state || soc < (id(ten_min_soc).state - 3.0)) {
               id(ten_up_ticks) = 0;
               if (id(relay3).state) id(relay3).turn_off();
               else if (id(relay2).state) id(relay2).turn_off();
               else if (id(relay1).state) id(relay1).turn_off();
-            } else if (!car_wants_power && !id(grid_charge_lock) && solar_gate_open && curr >= id(ten_on_amps).state && soc >= id(ten_min_soc).state) {
+            } else if (!car_wants_power && !id(grid_charge_lock) && id(solar_active) && curr >= id(ten_on_amps).state && soc >= id(ten_min_soc).state) {
               if (++id(ten_up_ticks) >= req_ticks) {
                 id(ten_up_ticks) = 0;
-                if (!id(relay1).state) {
-                  id(relay1).turn_on();
-                  if (id(check_grid_source) == -1) {
-                    id(check_grid_source) = 1;
-                    id(load_test_start_ms) = millis();
-                  }
-                } else if (id(solar_active) && !id(relay2).state) {
-                  id(relay2).turn_on();
-                } else if (id(solar_active) && !id(relay3).state) {
-                  id(relay3).turn_on();
-                }
+                if (!id(relay1).state) id(relay1).turn_on();
+                else if (!id(relay2).state) id(relay2).turn_on();
+                else if (!id(relay3).state) id(relay3).turn_on();
               }
             } else id(ten_up_ticks) = 0;
           }
-
           if (!id(evse_auto_mode).state) return;
 
           if (!id(car_plugged)) {
@@ -597,12 +583,9 @@ interval:
             }
           } else if (curr > req_chg && soc >= (min_s + 2) && v_ok) {
             if (cur_a == 0) {
-              if (solar_gate_open) {
+              if (id(solar_active)) {
                 id(wait_for_fresh_v) = true;
                 if (!isnan(gv) && gv > 150) id(pre_up_v) = gv;
-                if (id(check_grid_source) == -1) {
-                  id(check_grid_source) = 2;
-                }
                 send_a(6, "Старт від сонця");
               }
             } else {
