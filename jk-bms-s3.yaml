@@ -535,7 +535,23 @@ interval:
             } else id(up_tick_counter) = 0;
             return;
           }
+                    // Захист від самостарту при підключенні пістолета (без відкритого сонячного шлюзу)
+          if (cur_a > 0 && !id(solar_active) && id(check_grid_source) == 0 && (millis() - id(last_start_ms) > 15000)) {
+            if (!is_prohibited && !id(stop_at_16a)->is_running()) {
+              id(stop_at_16a)->execute("Самостарт без сонця", false);
+            }
+            return;
+          }
 
+          // Захист від переходу інвертора в денний мережевий байпас (< 222 В)
+          if (cur_a > 0 && !isnan(gv) && gv > 150 && gv < 222.0f) {
+            id(solar_active) = false;
+            id(up_tick_counter) = 0;
+            if (!is_prohibited && !id(stop_at_16a)->is_running()) {
+              id(stop_at_16a)->execute("Денний байпас (<222В)", false);
+            }
+            return;
+          }
           if (id(grid_charge_lock)) {
             if (!is_prohibited && (millis() - id(last_cmd_ms) > 15000) && !id(stop_at_16a)->is_running()) {
               id(stop_at_16a)->execute("Заряд АКБ від мережі", false);
