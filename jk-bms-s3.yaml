@@ -241,7 +241,9 @@ script:
             if (millis() - id(last_cmd_ms) > 12000) {
               int active_set_a = (st == 2 && meas_a > 1.5f) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5f)) : 0;
               if (active_set_a != id(current_evse_amps)) id(current_evse_amps) = active_set_a;
-
+              if (id(banned_22_sent) && plugged && st != 2) {
+                return;
+              }
               char sb[90];
               if (id(grid_charge_lock)) {
                 int rem_min = std::max(1, (int)((900000 - (millis() - id(grid_lock_ms))) / 60000));
