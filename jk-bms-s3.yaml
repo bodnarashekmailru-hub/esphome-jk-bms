@@ -45,6 +45,9 @@ web_server:
 ota:
   - platform: esphome
 
+api:
+  reboot_timeout: 0s
+
 logger:
   level: WARN
 
@@ -514,13 +517,17 @@ interval:
               if (!is_prohibited && !id(stop_at_16a)->is_running()) id(stop_at_16a)->execute("Блекаут вночі", false);
               return;
             }
-            if (cur_a < n_a && curr >= -2.0 && v_ok) {
+            if (cur_a > n_a) {
+              id(up_tick_counter) = 0;
+              send_a(n_a, "Ніч зниження");
+            } else if (cur_a < n_a && curr >= -2.0 && v_ok) {
               if (++id(up_tick_counter) >= 5) {
                 id(up_tick_counter) = 0; id(wait_for_fresh_v) = true;
                 if (!isnan(gv) && gv > 150) id(pre_up_v) = gv;
                 send_a(cur_a == 0 ? 6 : std::min(n_a, cur_a + 2), "Ніч мережа");
               }
             } else id(up_tick_counter) = 0;
+
             return;
           }
                     // Захист від самостарту при підключенні пістолета (без відкритого сонячного шлюзу)
@@ -635,6 +642,7 @@ button:
     name: "Зупинити + Заборона 22 (Вручну)"
     web_server: {sorting_group_id: group_auto, sorting_weight: 11}
     on_press:
+      - lambda: 'id(car_full_lock) = true;'
       - script.execute: {id: stop_at_16a, reason: "Вручну", manual: true}
 
 binary_sensor:
