@@ -101,6 +101,7 @@ globals:
   - {id: grid_charge_lock, type: bool, restore_value: no, initial_value: "false"}
   - {id: grid_lock_ms, type: uint32_t, restore_value: no, initial_value: "0"}
   - {id: solar_active, type: bool, restore_value: no, initial_value: "false"}
+  - {id: evse_fail_count, type: int, restore_value: no, initial_value: "0"}
   - {id: solar_obs_ticks, type: int, restore_value: no, initial_value: "0"}
   - {id: was_night_mode, type: bool, restore_value: no, initial_value: "false"}
 text_sensor:
@@ -180,11 +181,14 @@ script:
     then:
       - lambda: |-
           WiFiClient c;
-          c.setTimeout(800);
-          if (!c.connect("192.168.0.114", 80, 500)) {
-            id(evse_cmd_status).publish_state("Немає з'єднання з 192.168.0.114");
+          c.setTimeout(1500);
+          if (!c.connect("192.168.0.114", 80, 1500)) {
+            if (++id(evse_fail_count) >= 3) {
+              id(evse_cmd_status).publish_state("Немає з'єднання з 192.168.0.114");
+            }
             return;
           }
+          id(evse_fail_count) = 0;
           c.print("GET /ws HTTP/1.1\r\nHost: 192.168.0.114\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
           uint32_t t0 = millis();
           while (millis() - t0 < 700 && !c.available()) delay(15);
@@ -242,6 +246,9 @@ script:
             if (millis() - id(last_cmd_ms) > 12000) {
               int active_set_a = (st == 2 && meas_a > 1.5f) ? ((set_a >= 6 && set_a <= 32) ? set_a : (int)(meas_a + 0.5f)) : 0;
               if (active_set_a != id(current_evse_amps)) id(current_evse_amps) = active_set_a;
+              if (st == 2 && meas_a > 1.5f) {
+                id(banned_22_sent) = false;
+              }
               char sb[90];
               if (id(grid_charge_lock)) {
                 int rem_min = std::max(1, (int)((900000 - (millis() - id(grid_lock_ms))) / 60000));
@@ -344,7 +351,7 @@ interval:
             id(check_grid_source) = 0;
             float c_drop = id(pre_load_start_curr) - curr;
             bool bad_v = (!isnan(gv) && gv > 150 && (gv < 222.0f || gv > 232.0f));
-            if (bad_v || (c_drop < 5.0f && id(pre_load_start_curr) > 15.0f && curr > 12.0f)) {
+            if (bad_v || (soc < 95.0f && c_drop < 5.0f && id(pre_load_start_curr) > 15.0f && curr > 12.0f)) {
               id(grid_charge_lock) = true;
               id(grid_lock_ms) = millis();
               id(solar_active) = false;
@@ -574,7 +581,13 @@ interval:
           }
 
           float req_chg = (cur_a == 0) ? min_sun_curr_car : chg_l;
-          if (curr < dis_l) {
+          if (curr < -25.0f && cur_a > 0) {
+            id(up_tick_counter) = 0;
+            if (cur_a > 6) send_a(6, "Аварійно 6 А");
+            else if (!is_prohibited && !id(stop_at_16a)->is_running()) {
+              id(stop_at_16a)->execute("Сильний розряд АКБ", false);
+            }
+          } else if (curr < dis_l) {
             id(up_tick_counter) = 0;
             if (cur_a > 6) send_a(cur_a - 2, "Швидке зниження");
             else if (!is_prohibited && (millis() - id(last_cmd_ms) > 15000) && !id(stop_at_16a)->is_running()) {
