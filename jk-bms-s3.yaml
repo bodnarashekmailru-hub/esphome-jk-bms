@@ -257,7 +257,6 @@ script:
               } else if (st == 1 || st == 4) {
                 snprintf(sb, sizeof(sb), "Підключено, пауза (ліміт %d А)", set_a);
               } else {
-              } else {
                 snprintf(sb, sizeof(sb), "Статус %d (%.1f А)", st, meas_a);
               }
               id(evse_cmd_status).publish_state(std::string(sb));
