@@ -503,7 +503,14 @@ interval:
               if (++id(up_tick_counter) >= 5) {
                 id(up_tick_counter) = 0; id(wait_for_fresh_v) = true;
                 if (!isnan(gv) && gv > 150) id(pre_up_v) = gv;
-                send_a(cur_a == 0 ? 6 : std::min(n_a, cur_a + 2), "Ніч мережа");
+                int next_a = (cur_a == 0) ? 6 : std::min(n_a, cur_a + 2);
+                if (next_a >= n_a && real_meas_a < 1.5f) {
+                  id(car_full_lock) = true;
+                  id(current_evse_amps) = 0;
+                  id(evse_cmd_status).publish_state("Авто заряджено вночі (ліміт 16 А)");
+                  return;
+                }
+                send_a(next_a, "Ніч мережа");
               }
             } else id(up_tick_counter) = 0;
             return;
@@ -560,7 +567,7 @@ interval:
             }
           }
 
-          float req_chg = (cur_a == 0) ? 10.0f : chg_1;
+          float req_chg = (cur_a == 0) ? 10.0f : chg_l;
           if (curr < -80.0f && cur_a > 0) {
             id(up_tick_counter) = 0;
             id(hold_6a_start_ms) = 0;
