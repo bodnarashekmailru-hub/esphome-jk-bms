@@ -391,6 +391,7 @@ interval:
             id(solar_active) = false;
             id(solar_obs_ticks) = 0;
           }
+          bool car_wants_power = (day && id(evse_auto_mode).state && id(evse_priority_mode).state && id(car_plugged) && !id(car_full_lock) && !is_prohibited);
 
           int req_ticks = std::max(1, (int)(id(ten_delay_s).state / 3.0));
           if (id(boiler_auto).state) {
@@ -559,7 +560,7 @@ interval:
             }
           }
 
-          float req_chg = (cur_a == 0) ? min_sun_curr_car : chg_l;
+          float req_chg = (cur_a == 0) ? 10.0f : chg_1;
           if (curr < -80.0f && cur_a > 0) {
             id(up_tick_counter) = 0;
             id(hold_6a_start_ms) = 0;
