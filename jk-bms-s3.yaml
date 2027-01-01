@@ -56,6 +56,11 @@ time:
     id: sntp_time
     timezone: Europe/Kyiv
 
+sun:
+  id: sun_berehomet
+  latitude: 48.1800°
+  longitude: 25.3500°
+
 esp32_ble_tracker:
   scan_parameters:
     active: false
@@ -98,6 +103,7 @@ globals:
   - {id: pre_load_start_v, type: float, restore_value: no, initial_value: "0"}
   - {id: check_grid_source, type: int, restore_value: no, initial_value: "0"}
   - {id: load_test_start_ms, type: uint32_t, restore_value: no, initial_value: "0"}
+  - {id: last_soc100_probe_ms, type: uint32_t, restore_value: no, initial_value: "0"}
   - {id: grid_charge_lock, type: bool, restore_value: no, initial_value: "false"}
   - {id: grid_lock_ms, type: uint32_t, restore_value: no, initial_value: "0"}
   - {id: solar_active, type: bool, restore_value: no, initial_value: "false"}
@@ -114,6 +120,26 @@ text_sensor:
     web_server:
       sorting_group_id: group_auto
       sorting_weight: 2
+  - platform: template
+    name: "Сонце (Берегомет) / Вікно"
+    id: solar_window_info
+    update_interval: 30s
+    web_server:
+      sorting_group_id: group_auto
+      sorting_weight: 3
+    lambda: |-
+      auto now = id(sntp_time).now();
+      if (!now.is_valid()) return {"Очікування часу SNTP..."};
+      auto sr = id(sun_berehomet).sunrise(-0.833);
+      auto ss = id(sun_berehomet).sunset(-0.833);
+      if (!sr.has_value() || !ss.has_value()) return {"Помилка розрахунку"};
+      time_t start_ts = sr->timestamp + (int)(id(sun_start_offset).state * 60);
+      time_t stop_ts = ss->timestamp - (int)(id(sun_stop_offset).state * 60);
+      char buf[96];
+      const char* state_str = (now.timestamp >= start_ts && now.timestamp <= stop_ts) ? "Активне вікно" : "Поза вікном";
+      snprintf(buf, sizeof(buf), "Схід %02d:%02d | Захід %02d:%02d (%s)", 
+               sr->hour, sr->minute, ss->hour, ss->minute, state_str);
+      return {std::string(buf)};
 
 number:
   - {platform: template, name: "Авто: Макс. струм день (А) [1]", id: cfg_max_amps, min_value: 6, max_value: 32, step: 2, initial_value: 32, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_auto, sorting_weight: 21}}
@@ -125,13 +151,15 @@ number:
   - {platform: template, name: "Авто: Струм ніч мережа (А) [7]", id: cfg_night_amps, min_value: 6, max_value: 32, step: 2, initial_value: 16, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_auto, sorting_weight: 27}}
   - {platform: template, name: "Авто: Стоп ніч при розряді (А) [8]", id: cfg_night_blackout_limit, min_value: -50, max_value: -5, step: 1, initial_value: -15, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_auto, sorting_weight: 28}}
   - {platform: template, name: "Авто: Мін. напруга мережі (В) [9]", id: cfg_min_grid_v, min_value: 170, max_value: 220, step: 1, initial_value: 195, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_auto, sorting_weight: 29}}
+  - {platform: template, name: "Сонце: Старт після сходу (хв) [16]", id: sun_start_offset, min_value: 0, max_value: 240, step: 15, initial_value: 60, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_auto, sorting_weight: 30}}
+  - {platform: template, name: "Сонце: Стоп до заходу (хв) [17]", id: sun_stop_offset, min_value: 0, max_value: 240, step: 15, initial_value: 60, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_auto, sorting_weight: 31}}
+  - {platform: template, name: "Сонце: Пауза проби при 100% (хв) [18]", id: soc100_probe_interval, min_value: 5, max_value: 60, step: 5, initial_value: 15, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_auto, sorting_weight: 32}}
   - {platform: template, name: "Бойлер: Поріг вмикання (+А) [10]", id: boiler_on_amps, min_value: 10, max_value: 80, step: 1, initial_value: 40, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_boiler, sorting_weight: 21}}
   - {platform: template, name: "Бойлер: Мін. заряд АКБ (%) [11]", id: boiler_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 60, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_boiler, sorting_weight: 22}}
   - {platform: template, name: "ТЕН: Поріг вмикання (+А) [12]", id: ten_on_amps, min_value: 5, max_value: 80, step: 1, initial_value: 33, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_boiler, sorting_weight: 23}}
   - {platform: template, name: "ТЕН: Поріг вимкнення (-А) [13]", id: ten_off_amps, min_value: -30, max_value: 0, step: 1, initial_value: -3, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_boiler, sorting_weight: 24}}
   - {platform: template, name: "ТЕН: Мін. заряд АКБ (%) [14]", id: ten_min_soc, min_value: 10, max_value: 95, step: 5, initial_value: 75, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_boiler, sorting_weight: 25}}
   - {platform: template, name: "ТЕН: Затримка вмикання (сек) [15]", id: ten_delay_s, min_value: 3, max_value: 60, step: 1, initial_value: 15, optimistic: true, restore_value: true, web_server: {sorting_group_id: group_boiler, sorting_weight: 26}}
-
 script:
   - id: send_evse_cmd
     parameters:
@@ -260,6 +288,8 @@ script:
                 snprintf(sb, sizeof(sb), "Блок: заряд від мережі (%d хв)", rem_min);
               } else if (id(check_grid_source) == 1) {
                 snprintf(sb, sizeof(sb), "Тест сонця: ТЕН 1 (6 с)...");
+              } else if (id(check_grid_source) == 2) {
+                snprintf(sb, sizeof(sb), "Проба 100%% SOC: ТЕН 1 (6 с)...");
               } else if (!plugged) {
                 snprintf(sb, sizeof(sb), (st == 22 || (st & 16) != 0) ? "Відкл | Ліміт %d А + Заборона 22" : "Відключено (очікування авто)", set_a);
               } else if (st == 22 || (st & 16) != 0) {
@@ -344,6 +374,17 @@ interval:
           int h1 = id(cfg_start_hour).state, h2 = id(cfg_stop_hour).state;
           bool day = !now.is_valid() || ((h1 <= h2) ? (now.hour >= h1 && now.hour < h2) : (now.hour >= h1 || now.hour < h2));
 
+          bool is_solar_window = false;
+          if (now.is_valid()) {
+            auto sr = id(sun_berehomet).sunrise(-0.833);
+            auto ss = id(sun_berehomet).sunset(-0.833);
+            if (sr.has_value() && ss.has_value()) {
+              time_t start_ts = sr->timestamp + (int)(id(sun_start_offset).state * 60);
+              time_t stop_ts = ss->timestamp - (int)(id(sun_stop_offset).state * 60);
+              is_solar_window = (now.timestamp >= start_ts && now.timestamp <= stop_ts);
+            }
+          }
+
           if (!day) {
             id(was_night_mode) = true;
             if (id(solar_active)) {
@@ -363,10 +404,12 @@ interval:
             }
           }
 
-          // Завершення 6-секундного тесту ТЕНом 1
-          if (id(check_grid_source) == 1 && (millis() - id(load_test_start_ms) >= 6000)) {
+          if (id(check_grid_source) > 0 && (millis() - id(load_test_start_ms) >= 6000)) {
+            int test_mode = id(check_grid_source);
             id(check_grid_source) = 0;
             bool bad_v = (!isnan(gv) && gv > 150 && (gv < 222.0f || gv > 232.0f));
+            bool bat_draining = (test_mode == 2 && curr <= -3.0f);
+
             if (bad_v) {
               id(grid_charge_lock) = true;
               id(grid_lock_ms) = millis();
@@ -374,11 +417,26 @@ interval:
               if (id(relay1).state) id(relay1).turn_off();
               id(evse_cmd_status).publish_state("Блок: байпас мережі (15 хв)");
               return;
+            } else if (bat_draining) {
+              id(solar_active) = false;
+              id(last_soc100_probe_ms) = millis();
+              if (id(relay1).state) id(relay1).turn_off();
+              id(evse_cmd_status).publish_state("Проба 100%%: сонця замало");
+              return;
             } else {
               id(solar_active) = true;
+              if (test_mode == 2) id(last_soc100_probe_ms) = millis();
               bool car_waiting = (day && id(evse_auto_mode).state && id(evse_priority_mode).state && id(car_plugged) && !id(car_full_lock) && (soc >= id(cfg_min_soc).state));
-              if (car_waiting && id(relay1).state) {
-                id(relay1).turn_off();
+              if (car_waiting) {
+                if (id(relay1).state) id(relay1).turn_off();
+                if (test_mode == 2 && cur_a == 0) {
+                  id(wait_for_fresh_v) = true;
+                  if (!isnan(gv) && gv > 150) id(pre_up_v) = gv;
+                  id(current_evse_amps) = 6;
+                  id(banned_22_sent) = false;
+                  id(send_evse_cmd)->execute(std::string("start\n13\n0\n"), std::string("6 А (Проба 100% SOC)"), false);
+                  return;
+                }
               }
             }
           }
@@ -389,8 +447,9 @@ interval:
             id(solar_obs_ticks) = 0;
           }
 
-          // Підхоплення сонця після ребуту або запуск 6-сек тесту ТЕН 1 при старті з нуля
+          bool any_load_on = id(relay1).state || id(relay2).state || id(relay3).state || id(relay_boiler).state || (cur_a > 0);
           bool v_inv_normal = (!isnan(gv) && gv >= 222.0f && gv <= 232.0f);
+
           if (day && !grid_bypass_v && !id(grid_charge_lock) && id(check_grid_source) == 0 && !id(solar_active)) {
             if (cur_a > 0 && v_inv_normal) {
               id(solar_active) = true;
@@ -404,16 +463,29 @@ interval:
                 id(evse_cmd_status).publish_state("Тест сонця: ТЕН 1 (6 с)...");
                 return;
               }
+            } else if (is_solar_window && soc >= 99.0f && fabs(curr) < 2.0f && !any_load_on && (v_inv_normal || isnan(gv) || gv == 0)) {
+              uint32_t probe_wait_ms = (uint32_t)(id(soc100_probe_interval).state * 60000UL);
+              if (id(last_soc100_probe_ms) == 0 || (millis() - id(last_soc100_probe_ms) >= probe_wait_ms)) {
+                id(solar_obs_ticks) = 0;
+                id(check_grid_source) = 2;
+                id(load_test_start_ms) = millis();
+                id(last_soc100_probe_ms) = millis();
+                id(relay1).turn_on();
+                id(evse_cmd_status).publish_state("Проба 100%% SOC: ТЕН 1 (6 с)...");
+                return;
+              }
             } else {
               id(solar_obs_ticks) = 0;
             }
           }
 
-          bool any_load_on = id(relay1).state || id(relay2).state || id(relay3).state || id(relay_boiler).state || (cur_a > 0);
+          any_load_on = id(relay1).state || id(relay2).state || id(relay3).state || id(relay_boiler).state || (cur_a > 0);
           if (!any_load_on && id(check_grid_source) == 0 && id(solar_active) && curr < 2.0f) {
             id(solar_active) = false;
             id(solar_obs_ticks) = 0;
+            if (soc >= 99.0f) id(last_soc100_probe_ms) = millis();
           }
+
           bool car_wants_power = (day && id(evse_auto_mode).state && id(evse_priority_mode).state && id(car_plugged) && !id(car_full_lock) && !is_prohibited);
 
           int req_ticks = std::max(1, (int)(id(ten_delay_s).state / 3.0));
@@ -667,7 +739,7 @@ button:
     name: "Скинути блок мережі [B0]"
     web_server: {sorting_group_id: group_auto, sorting_weight: 7}
     on_press:
-      - lambda: 'id(grid_charge_lock) = false; id(grid_lock_ms) = 0; id(banned_22_sent) = false; id(solar_obs_ticks) = 0; id(hold_6a_start_ms) = 0; id(evse_cmd_status).publish_state("Блок мережі знято вручну");'
+      - lambda: 'id(grid_charge_lock) = false; id(grid_lock_ms) = 0; id(banned_22_sent) = false; id(solar_obs_ticks) = 0; id(hold_6a_start_ms) = 0; id(last_soc100_probe_ms) = 0; id(evse_cmd_status).publish_state("Блок мережі знято вручну");'
   - platform: template
     name: "Заряд 32 А (Вручну)"
     web_server: {sorting_group_id: group_auto, sorting_weight: 8}
@@ -705,7 +777,7 @@ switch:
     restore_mode: RESTORE_DEFAULT_ON
     web_server: {sorting_group_id: group_auto, sorting_weight: 5}
     on_turn_on:
-      - lambda: 'id(banned_22_sent) = false; id(grid_charge_lock) = false; id(grid_lock_ms) = 0; id(solar_obs_ticks) = 0; id(hold_6a_start_ms) = 0;'
+      - lambda: 'id(banned_22_sent) = false; id(grid_charge_lock) = false; id(grid_lock_ms) = 0; id(solar_obs_ticks) = 0; id(hold_6a_start_ms) = 0; id(last_soc100_probe_ms) = 0;'
     on_turn_off:
       - if:
           condition: {lambda: 'return id(current_evse_amps) > 16;'}
@@ -729,9 +801,8 @@ switch:
   - {platform: gpio, pin: GPIO6, name: "ТЕН 3 (GPIO6)", id: relay3, web_server: {sorting_group_id: group_boiler, sorting_weight: 6}}
 
 sensor:
-  - {platform: template, name: "Струм станції (факт) [1]", id: evse_real_amps, unit_of_measurement: "А", accuracy_decimals: 1, web_server: {sorting_group_id: group_auto, sorting_weight: 3}}
-  - {platform: template, name: "Напруга мережі (станція) [2]", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0, web_server: {sorting_group_id: group_auto, sorting_weight: 4}}
-  - {platform: template, name: "Номер мін. комірки [3]", id: min_cell_num, accuracy_decimals: 0, web_server: {sorting_group_id: group_bms, sorting_weight: 7}}
-  - {platform: template, name: "Номер макс. комірки [4]", id: max_cell_num, accuracy_decimals: 0, web_server: {sorting_group_id: group_bms, sorting_weight: 9}}
-  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "Заряд батареї (SOC)", id: bms_soc, web_server: {sorting_group_id: group_bms, sorting_weight: 2}}, total_voltage: {name: "Загальна напруга [5]", id: bms_volt, web_server: {sorting_group_id: group_bms, sorting_weight: 3}}, current: {name: "Струм батареї [6]", id: bms_current, web_server: {sorting_group_id: group_bms, sorting_weight: 4}}, power: {name: "Потужність батареї [7]", web_server: {sorting_group_id: group_bms, sorting_weight: 5}}, min_cell_voltage: {name: "Мін. напруга комірки [8]", web_server: {sorting_group_id: group_bms, sorting_weight: 6}}, max_cell_voltage: {name: "Макс. напруга комірки [9]", web_server: {sorting_group_id: group_bms, sorting_weight: 8}}, delta_cell_voltage: {name: "Різниця комірок (Дельта) [10]", web_server: {sorting_group_id: group_bms, sorting_weight: 10}}, temperature_sensor_1: {name: "Температура 1", web_server: {sorting_group_id: group_bms, sorting_weight: 11}}, temperature_sensor_2: {name: "Температура 2", web_server: {sorting_group_id: group_bms, sorting_weight: 12}}, power_tube_temperature: {name: "Температура ключів (MOS)", web_server: {sorting_group_id: group_bms, sorting_weight: 13}}, cell_voltage_1: {id: c1, internal: true}, cell_voltage_2: {id: c2, internal: true}, cell_voltage_3: {id: c3, internal: true}, cell_voltage_4: {id: c4, internal: true}, cell_voltage_5: {id: c5, internal: true}, cell_voltage_6: {id: c6, internal: true}, cell_voltage_7: {id: c7, internal: true}, cell_voltage_8: {id: c8, internal: true}, cell_voltage_9: {id: c9, internal: true}, cell_voltage_10: {id: c10, internal: true}, cell_voltage_11: {id: c11, internal: true}, cell_voltage_12: {id: c12, internal: true}, cell_voltage_13: {id: c13, internal: true}, cell_voltage_14: {id: c14, internal: true}, cell_voltage_15: {id: c15, internal: true}, cell_voltage_16: {id: c16, internal: true}}
-
+  - {platform: template, name: "Струм станції (факт)", id: evse_real_amps, unit_of_measurement: "А", accuracy_decimals: 1, web_server: {sorting_group_id: group_auto, sorting_weight: 4}}
+  - {platform: template, name: "Напруга мережі (станція)", id: evse_grid_voltage, unit_of_measurement: "В", accuracy_decimals: 0, web_server: {sorting_group_id: group_auto, sorting_weight: 5}}
+  - {platform: template, name: "Номер мін. комірки", id: min_cell_num, accuracy_decimals: 0, web_server: {sorting_group_id: group_bms, sorting_weight: 7}}
+  - {platform: template, name: "Номер макс. комірки", id: max_cell_num, accuracy_decimals: 0, web_server: {sorting_group_id: group_bms, sorting_weight: 9}}
+  - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "Заряд батареї (SOC)", id: bms_soc, web_server: {sorting_group_id: group_bms, sorting_weight: 2}}, total_voltage: {name: "Загальна напруга", id: bms_volt, web_server: {sorting_group_id: group_bms, sorting_weight: 3}}, current: {name: "Струм батареї", id: bms_current, web_server: {sorting_group_id: group_bms, sorting_weight: 4}}, power: {name: "Потужність батареї", web_server: {sorting_group_id: group_bms, sorting_weight: 5}}, min_cell_voltage: {name: "Мін. напруга комірки", web_server: {sorting_group_id: group_bms, sorting_weight: 6}}, max_cell_voltage: {name: "Макс. напруга комірки", web_server: {sorting_group_id: group_bms, sorting_weight: 8}}, delta_cell_voltage: {name: "Різниця комірок (Дельта)", web_server: {sorting_group_id: group_bms, sorting_weight: 10}}, temperature_sensor_1: {name: "Температура 1", web_server: {sorting_group_id: group_bms, sorting_weight: 11}}, temperature_sensor_2: {name: "Температура 2", web_server: {sorting_group_id: group_bms, sorting_weight: 12}}, power_tube_temperature: {name: "Температура ключів (MOS)", web_server: {sorting_group_id: group_bms, sorting_weight: 13}}, cell_voltage_1: {id: c1, internal: true}, cell_voltage_2: {id: c2, internal: true}, cell_voltage_3: {id: c3, internal: true}, cell_voltage_4: {id: c4, internal: true}, cell_voltage_5: {id: c5, internal: true}, cell_voltage_6: {id: c6, internal: true}, cell_voltage_7: {id: c7, internal: true}, cell_voltage_8: {id: c8, internal: true}, cell_voltage_9: {id: c9, internal: true}, cell_voltage_10: {id: c10, internal: true}, cell_voltage_11: {id: c11, internal: true}, cell_voltage_12: {id: c12, internal: true}, cell_voltage_13: {id: c13, internal: true}, cell_voltage_14: {id: c14, internal: true}, cell_voltage_15: {id: c15, internal: true}, cell_voltage_16: {id: c16, internal: true}}
