@@ -251,6 +251,7 @@ script:
               if (active_set_a != id(current_evse_amps)) id(current_evse_amps) = active_set_a;
               if (st == 2 && meas_a > 1.5f) {
                 id(banned_22_sent) = false;
+                id(car_full_lock) = false;
               }
               char sb[90];
               if (id(grid_charge_lock)) {
@@ -460,9 +461,10 @@ interval:
             return;
           }
 
-          if (cur_a > 0 && id(last_start_ms) > 0 && (millis() - id(last_start_ms) > 28000) && (millis() - id(last_cmd_ms) > 20000)) {
+          if (id(last_start_ms) > 0 && (millis() - id(last_start_ms) > 35000) && (millis() - id(last_cmd_ms) > 20000)) {
             if (real_meas_a < 1.5f && (st == 1 || st == 4)) {
               id(car_full_lock) = true;
+              id(last_start_ms) = 0;
               if (!id(banned_22_sent) && !id(stop_evse)->is_running()) {
                 id(stop_evse)->execute("Стоп з авто / 80%", false, false);
               }
