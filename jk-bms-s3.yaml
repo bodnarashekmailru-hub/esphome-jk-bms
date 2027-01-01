@@ -178,6 +178,7 @@ script:
           }
           if (sent) id(evse_cmd_status).publish_state("Команда: " + label);
           else id(evse_cmd_status).publish_state("Немає зв'язку зі станцією");
+
   - id: sync_evse_cloud
     then:
       - lambda: |-
@@ -199,15 +200,15 @@ script:
           c.flush();
           std::string raw = "";
           t0 = millis();
-          while (millis() - t0 < 1500) {
-            while (c.available()) {
+          while (millis() - t0 < 1200 && raw.length() < 600) {
+            int n = 0;
+            while (c.available() && n++ < 64) {
               char ch = (char)c.read();
               if ((ch >= '0' && ch <= '9') || ch == ' ' || ch == '\n' || ch == '\r' || ch == '.') raw += ch;
               else raw += ' ';
             }
             if (raw.find("8000") != std::string::npos && raw.length() > 120) break;
-            yield();
-            delay(10);
+            delay(15);
           }
           c.stop();
           size_t pos = raw.find("8000");
@@ -276,7 +277,6 @@ script:
               id(evse_cmd_status).publish_state(std::string(sb));
             }
           }
-
   - id: stop_evse
     parameters:
       reason: std::string
@@ -361,6 +361,7 @@ interval:
             }
           }
 
+          // Завершення 6-секундного тесту ТЕНом 1
           if (id(check_grid_source) == 1 && (millis() - id(load_test_start_ms) >= 6000)) {
             id(check_grid_source) = 0;
             bool bad_v = (!isnan(gv) && gv > 150 && (gv < 222.0f || gv > 232.0f));
@@ -384,6 +385,26 @@ interval:
           if (grid_bypass_v && id(solar_active)) {
             id(solar_active) = false;
             id(solar_obs_ticks) = 0;
+          }
+
+          // Підхоплення сонця після ребуту або запуск 6-сек тесту ТЕН 1 при старті з нуля
+          bool v_inv_normal = (!isnan(gv) && gv >= 222.0f && gv <= 232.0f);
+          if (day && !grid_bypass_v && !id(grid_charge_lock) && id(check_grid_source) == 0 && !id(solar_active)) {
+            if (cur_a > 0 && v_inv_normal) {
+              id(solar_active) = true;
+              id(solar_obs_ticks) = 0;
+            } else if (cur_a == 0 && curr >= 10.0f && (v_inv_normal || isnan(gv) || gv == 0)) {
+              if (++id(solar_obs_ticks) >= 3) {
+                id(solar_obs_ticks) = 0;
+                id(check_grid_source) = 1;
+                id(load_test_start_ms) = millis();
+                if (!id(relay1).state) id(relay1).turn_on();
+                id(evse_cmd_status).publish_state("Тест сонця: ТЕН 1 (6 с)...");
+                return;
+              }
+            } else {
+              id(solar_obs_ticks) = 0;
+            }
           }
 
           bool any_load_on = id(relay1).state || id(relay2).state || id(relay3).state || id(relay_boiler).state || (cur_a > 0);
@@ -500,25 +521,38 @@ interval:
               id(up_tick_counter) = 0;
               send_a(n_a, "Ніч зниження");
             } else if (cur_a < n_a && curr >= -2.0 && v_ok) {
-              if (++id(up_tick_counter) >= 5) {
-                id(up_tick_counter) = 0; id(wait_for_fresh_v) = true;
-                if (!isnan(gv) && gv > 150) id(pre_up_v) = gv;
-                int next_a = (cur_a == 0) ? 6 : std::min(n_a, cur_a + 2);
-                if (next_a >= n_a && real_meas_a < 1.5f) {
-                  id(car_full_lock) = true;
-                  id(current_evse_amps) = 0;
-                  id(evse_cmd_status).publish_state("Авто заряджено вночі (ліміт 16 А)");
-                  return;
+              bool car_took_prev_night = (cur_a == 0) || (real_meas_a >= (cur_a - 1.5f));
+              if (car_took_prev_night) {
+                if (++id(up_tick_counter) >= 5) {
+                  id(up_tick_counter) = 0; id(wait_for_fresh_v) = true;
+                  if (!isnan(gv) && gv > 150) id(pre_up_v) = gv;
+                  int next_a = (cur_a == 0) ? 6 : std::min(n_a, cur_a + 2);
+                  if (next_a >= n_a && real_meas_a < 1.5f) {
+                    id(car_full_lock) = true;
+                    id(current_evse_amps) = 0;
+                    id(evse_cmd_status).publish_state("Авто заряджено вночі (ліміт 16 А)");
+                    return;
+                  }
+                  send_a(next_a, "Ніч мережа");
                 }
-                send_a(next_a, "Ніч мережа");
+              } else {
+                id(up_tick_counter) = 0;
               }
             } else id(up_tick_counter) = 0;
             return;
           }
 
           if (cur_a > 0 && !id(solar_active) && id(check_grid_source) == 0 && (millis() - id(last_start_ms) > 15000)) {
-            if (!is_prohibited && !id(stop_evse)->is_running()) {
-              id(stop_evse)->execute("Стоп без сонця", false, false);
+            if (cur_a > 6) {
+              id(hold_6a_start_ms) = millis();
+              send_a(6, "Очікування сонця 6 А");
+            } else if (id(hold_6a_start_ms) == 0) {
+              id(hold_6a_start_ms) = millis();
+              id(evse_cmd_status).publish_state("Утримання 6 А (таймер 15 хв)");
+            } else if (millis() - id(hold_6a_start_ms) >= 900000UL) {
+              if (!is_prohibited && !id(stop_evse)->is_running()) {
+                id(stop_evse)->execute("Стоп без сонця (15 хв)", false, false);
+              }
             }
             return;
           }
@@ -602,14 +636,19 @@ interval:
                   send_a(6, "Старт від сонця");
                 }
               } else {
-                if (++id(up_tick_counter) >= 5) {
-                  id(up_tick_counter) = 0;
-                  int nxt = std::min(max_a, cur_a + 2);
-                  if (nxt != cur_a) {
-                    id(wait_for_fresh_v) = true;
-                    if (!isnan(gv) && gv > 150) id(pre_up_v) = gv;
-                    send_a(nxt, "Підвищення");
+                bool car_took_prev = (real_meas_a >= (cur_a - 1.5f));
+                if (car_took_prev) {
+                  if (++id(up_tick_counter) >= 5) {
+                    id(up_tick_counter) = 0;
+                    int nxt = std::min(max_a, cur_a + 2);
+                    if (nxt != cur_a) {
+                      id(wait_for_fresh_v) = true;
+                      if (!isnan(gv) && gv > 150) id(pre_up_v) = gv;
+                      send_a(nxt, "Підвищення");
+                    }
                   }
+                } else {
+                  id(up_tick_counter) = 0;
                 }
               }
             } else {
@@ -692,3 +731,4 @@ sensor:
   - {platform: template, name: "Номер мін. комірки [3]", id: min_cell_num, accuracy_decimals: 0, web_server: {sorting_group_id: group_bms, sorting_weight: 7}}
   - {platform: template, name: "Номер макс. комірки [4]", id: max_cell_num, accuracy_decimals: 0, web_server: {sorting_group_id: group_bms, sorting_weight: 9}}
   - {platform: jk_bms_ble, jk_bms_ble_id: bms0, state_of_charge: {name: "Заряд батареї (SOC)", id: bms_soc, web_server: {sorting_group_id: group_bms, sorting_weight: 2}}, total_voltage: {name: "Загальна напруга [5]", id: bms_volt, web_server: {sorting_group_id: group_bms, sorting_weight: 3}}, current: {name: "Струм батареї [6]", id: bms_current, web_server: {sorting_group_id: group_bms, sorting_weight: 4}}, power: {name: "Потужність батареї [7]", web_server: {sorting_group_id: group_bms, sorting_weight: 5}}, min_cell_voltage: {name: "Мін. напруга комірки [8]", web_server: {sorting_group_id: group_bms, sorting_weight: 6}}, max_cell_voltage: {name: "Макс. напруга комірки [9]", web_server: {sorting_group_id: group_bms, sorting_weight: 8}}, delta_cell_voltage: {name: "Різниця комірок (Дельта) [10]", web_server: {sorting_group_id: group_bms, sorting_weight: 10}}, temperature_sensor_1: {name: "Температура 1", web_server: {sorting_group_id: group_bms, sorting_weight: 11}}, temperature_sensor_2: {name: "Температура 2", web_server: {sorting_group_id: group_bms, sorting_weight: 12}}, power_tube_temperature: {name: "Температура ключів (MOS)", web_server: {sorting_group_id: group_bms, sorting_weight: 13}}, cell_voltage_1: {id: c1, internal: true}, cell_voltage_2: {id: c2, internal: true}, cell_voltage_3: {id: c3, internal: true}, cell_voltage_4: {id: c4, internal: true}, cell_voltage_5: {id: c5, internal: true}, cell_voltage_6: {id: c6, internal: true}, cell_voltage_7: {id: c7, internal: true}, cell_voltage_8: {id: c8, internal: true}, cell_voltage_9: {id: c9, internal: true}, cell_voltage_10: {id: c10, internal: true}, cell_voltage_11: {id: c11, internal: true}, cell_voltage_12: {id: c12, internal: true}, cell_voltage_13: {id: c13, internal: true}, cell_voltage_14: {id: c14, internal: true}, cell_voltage_15: {id: c15, internal: true}, cell_voltage_16: {id: c16, internal: true}}
+
