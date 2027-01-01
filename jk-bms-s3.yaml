@@ -638,7 +638,7 @@ interval:
                   send_a(6, "Старт від сонця");
                 }
               } else {
-                bool car_took_prev = (real_meas_a >= (cur_a - 1.5f));
+                bool car_took_prev = (real_meas_a >= (cur_a - 2.5f));
                 if (car_took_prev) {
                   if (++id(up_tick_counter) >= 5) {
                     id(up_tick_counter) = 0;
