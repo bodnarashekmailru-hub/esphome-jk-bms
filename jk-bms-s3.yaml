@@ -233,7 +233,8 @@ script:
             id(evse_last_status) = st;
             if (v >= 150 && v <= 265) { id(evse_grid_voltage).publish_state(v); id(wait_for_fresh_v) = false; }
 
-            bool plugged = (st == 1 || st == 2 || st == 4 || st == 22 || (st & 16) != 0);
+            int base_st = st & 15;
+            bool plugged = (base_st == 1 || base_st == 2 || base_st == 4 || base_st == 6);
             if (!plugged) {
               id(car_full_lock) = false;
               id(current_evse_amps) = 0;
