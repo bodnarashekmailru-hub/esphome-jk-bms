@@ -532,7 +532,7 @@ interval:
             return;
           }
 
-          if (id(last_start_ms) > 0 && (millis() - id(last_start_ms) > 35000) && (millis() - id(last_cmd_ms) > 20000)) {
+          if (id(last_start_ms) > 0 && (millis() - id(last_start_ms) > 75000) && (millis() - id(last_cmd_ms) > 20000)) {
             if (real_meas_a < 1.5f && (st == 1 || st == 4)) {
               id(car_full_lock) = true;
               id(last_start_ms) = 0;
@@ -737,7 +737,7 @@ button:
     name: "Скинути блок мережі [B0]"
     web_server: {sorting_group_id: group_auto, sorting_weight: 7}
     on_press:
-      - lambda: 'id(grid_charge_lock) = false; id(grid_lock_ms) = 0; id(banned_22_sent) = false; id(solar_obs_ticks) = 0; id(hold_6a_start_ms) = 0; id(last_soc100_probe_ms) = 0; id(evse_cmd_status).publish_state("Блок мережі знято вручну");'
+      - lambda: 'id(car_full_lock) = false; id(grid_charge_lock) = false; id(grid_lock_ms) = 0; id(banned_22_sent) = false; id(solar_obs_ticks) = 0; id(hold_6a_start_ms) = 0; id(last_soc100_probe_ms) = 0; id(evse_cmd_status).publish_state("Блок мережі знято вручну");'
   - platform: template
     name: "Заряд 32 А (Вручну)"
     web_server: {sorting_group_id: group_auto, sorting_weight: 8}
